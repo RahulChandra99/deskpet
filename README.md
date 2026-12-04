@@ -64,7 +64,7 @@ What it does with your keys is the part to be careful about, so `src/input.js` i
 
 ## Eyes, daydreams and naps
 
-The pets' eyes follow your mouse pointer, and go big and round when it gets close. Leave the computer alone for a minute and a sitting pet sits up and stares into the distance with a thought cloud. Stay away longer and it falls asleep. Coloured eyes (black, tuxedo, Siamese, tortie) get proper pupils.
+The pets' eyes follow your mouse pointer, and go big and round when it gets close. Leave the computer alone for a minute and a sitting pet sits up and stares into the distance with a thought cloud. After two minutes away it falls asleep wherever it is, and stays asleep until you touch the keyboard or mouse, when it wakes up with a stretch. Coloured eyes (black, tuxedo, Siamese, tortie) get proper pupils.
 
 ## Focus timer and stats
 

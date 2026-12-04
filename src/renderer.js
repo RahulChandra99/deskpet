@@ -397,9 +397,30 @@ function checkIdle() {
   idleAsk = true;
   desk.idle().then((sec) => {
     idleAsk = false;
-    if (pet.state === 'dream' && sec < 5) { setState('sit', secs(2, 4)); return; }
-    if (pet.state === 'sit' && sec >= 60 && mood() !== 'sick') setState('dream', secs(40, 90));
+    onIdle(sec);
   });
+}
+
+// sec: how long since you last touched the keyboard or mouse.
+// A minute away: it sits and daydreams. Two minutes: it falls asleep wherever
+// it is, and stays asleep until you come back.
+const DOZE_AFTER = 120;
+const CAN_DOZE = ['sit', 'walk', 'play', 'stretch', 'dream', 'desk', 'chase', 'lie'];
+function onIdle(sec) {
+  if (pet.idleNap && pet.state === 'sleep') {
+    if (sec < 5) { pet.idleNap = false; wake(); }
+    else pet.timer = Math.max(pet.timer, 10 * FPS); // don't wake up by itself
+    return;
+  }
+  pet.idleNap = false;
+  if (pet.state === 'dream' && sec < 5) { setState('sit', secs(2, 4)); return; }
+  if (sec >= DOZE_AFTER && CAN_DOZE.includes(pet.state)) {
+    pet.onArrive = null;
+    pet.idleNap = true;
+    setState('sleep', 10 * FPS);
+    return;
+  }
+  if (pet.state === 'sit' && sec >= 60 && mood() !== 'sick') setState('dream', secs(40, 90));
 }
 
 // ---------- focus timer ----------
