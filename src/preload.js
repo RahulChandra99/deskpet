@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('desk', {
   // Only a grid position ({ row, col }) or 'mouse' / 'click' / 'scroll'; never a key name.
   onInput: (cb) => ipcRenderer.on('input', (_e, kind, data) => cb(kind, data)),
   idle: () => ipcRenderer.invoke('idle'),
+  closeTab: () => ipcRenderer.invoke('close-tab'),
   getFocus: () => ipcRenderer.invoke('focus'),
   onFocus: (cb) => ipcRenderer.on('focus', (_e, f) => cb(f)),
 });

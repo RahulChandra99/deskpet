@@ -82,7 +82,7 @@
 
   // ---------- poses ----------
   // Where the body, head, legs and tail go for a pose at tick t.
-  function rig(pose, t, mood) {
+  function rig(pose, t, mood, reach = 0) {
     const R = {
       body: { x: -6, y: -27, rx: 23, ry: 15, rot: 0 },
       head: { x: 20, y: -46, rot: 0 },
@@ -172,6 +172,22 @@
         leg(1, -26, 1, -6, false);
         leg(9, -46, 11, -29, false);
         R.shadow = 0;
+        break;
+      }
+      case 'swat': {
+        // Sitting up and reaching out with one long paw. reach goes 0 (pulled
+        // back, winding up) to 1 (stretched all the way out).
+        R.body = { x: -8, y: -26, rx: 17, ry: 19, rot: -0.25 + reach * 0.2 };
+        R.haunch = { x: -14, y: -12, rx: 14, ry: 11 };
+        R.head = { x: 8 + reach * 5, y: -52 + reach * 3, rot: 0.1 + reach * 0.1 };
+        R.tail = { x: -23, y: -8, mode: reach > 0.5 ? 'up' : 'curl' };
+        R.paws.push({ x: -6, y: -2.5, far: false });
+        leg(2, -22, 3, 0, true);
+        const fx = 4 + reach * 50;
+        const fy = -40 + reach * 6;
+        leg(8, -26, fx, fy, false);
+        R.bigPaw = { x: fx + 2, y: fy };
+        R.shadow = 22;
         break;
       }
       case 'desk': {
@@ -735,7 +751,7 @@
     const c = COATS[o.coat] || COATS[sp.coat];
     const accent = ACCENTS[o.accent] || ACCENTS.red;
     const s = o.s || 1;
-    const R = rig(o.pose, o.t, o.mood);
+    const R = rig(o.pose, o.t, o.mood, o.reach || 0);
     const dir = R.desk ? 1 : o.dir || 1; // at the desk it always faces you
     const basket = o.basket && (o.pose === 'sleep' || o.pose === 'lie');
 
@@ -789,6 +805,16 @@
     R.legs.filter((l) => !l.far).forEach(drawLeg);
     const pawColor = (far) => (c.pattern === 'tuxedo' ? c.l : points ? c.d : far ? c.s : c.b);
     for (const p of R.paws) blob(ctx, pawColor(p.far), () => oval(ctx, p.x, p.y, 6.5, 3.6));
+    if (R.bigPaw) {
+      // The swatting paw, with toe beans.
+      const p = R.bigPaw;
+      blob(ctx, pawColor(false), () => oval(ctx, p.x, p.y, 6.5, 6));
+      ctx.fillStyle = PINK;
+      ctx.beginPath();
+      oval(ctx, p.x + 1, p.y + 1, 2.4, 2);
+      for (const [dx, dy] of [[-2.6, -2.6], [0.6, -3.8], [3.6, -2]]) oval(ctx, p.x + dx, p.y + dy, 1.1, 1.1);
+      ctx.fill();
+    }
     if (basket) basketFront(ctx);
 
     const head = () => {

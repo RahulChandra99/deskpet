@@ -43,6 +43,7 @@ Every feature has its own switch in the menu, and these all start on:
 - Eyes follow the mouse
 - Focus timer
 - Doomscroll health
+- Close doomscroll tabs
 - Wander anywhere (off keeps them walking along the bottom of the screen)
 - Chase the mouse
 - Walk across all screens
@@ -82,6 +83,8 @@ While you're on one of those (and actually at the computer, so a tab left open d
 - Above 70% they're happy, play a lot and the puppy wags with its tongue out
 - Under 40% their ears droop, they walk slower and sleep more
 - Under 15% they look poorly, with a green tinge and a sweat drop, and mostly lie down
+
+If you keep going for about 8 seconds (or at all during a focus session), your first pet says "enough!", winds up and reaches out a paw to close the tab for you. Right before closing, it checks the front tab again and only closes it if it's still a feed, so switching tabs at the last second is safe. Turn this off with **Close doomscroll tabs** and the pets only lose health. On Windows it presses Ctrl+W in the browser when the window title still looks like a feed (untested).
 
 On a Mac, the first time it checks each browser, macOS asks whether DeskPet may control it. That's how it reads the tab address, and the address never leaves your computer. It works with Safari, Chrome, Arc, Brave, Edge, Vivaldi and Opera. Firefox can't be asked for its URL, so it isn't covered. On Windows it reads the front window's title instead, which is untested.
 

@@ -28,6 +28,7 @@ const FEATURES = [
   { key: 'eyes', label: 'Eyes follow the mouse', on: true },
   { key: 'focus', label: 'Focus timer', on: true },
   { key: 'doomHealth', label: 'Doomscroll health', on: true },
+  { key: 'swatTabs', label: 'Close doomscroll tabs', on: true },
   { key: 'roam', label: 'Wander anywhere', on: true },
   { key: 'chase', label: 'Chase the mouse', on: true },
   // The one switch that starts off: you asked for one pet by default.
@@ -375,6 +376,16 @@ ipcMain.on('click-through', (e, on) => {
 ipcMain.handle('settings', () => settings);
 ipcMain.handle('health', () => ({ health: settings.health, scrolling: doomNow }));
 ipcMain.handle('idle', () => powerMonitor.getSystemIdleTime());
+// Your first pet swats the tab shut. Only while you're actually on a feed.
+ipcMain.handle('close-tab', async (e) => {
+  if (petOf(e) !== 0 || !settings.doomHealth || !settings.swatTabs || !doomNow) return false;
+  const closed = await Doom.closeTab();
+  if (closed) {
+    doomNow = false;
+    broadcast('health', { health: settings.health, scrolling: false, swatted: true });
+  }
+  return closed;
+});
 ipcMain.handle('focus', () => focusState());
 
 ipcMain.on('set-visible', (e, on) => {
@@ -438,7 +449,8 @@ const DRAIN_PER_SEC = 1 / 6; // full to empty in 10 minutes of scrolling
 const HEAL_PER_SEC = 1 / 30; // empty to full in 50 minutes off it
 
 function onDoomTick(scrolling, seconds) {
-  const now = scrolling && powerMonitor.getSystemIdleTime() < 60;
+  // DESKPET_FAKE_DOOM also pretends you're at the keyboard, so it can be tested hands-off.
+  const now = scrolling && (process.env.DESKPET_FAKE_DOOM || powerMonitor.getSystemIdleTime() < 60);
   const before = settings.health;
   // Doomscrolling in the middle of a focus session hurts twice as much.
   if (now) settings.health = Math.max(0, settings.health - DRAIN_PER_SEC * seconds * (focus.phase === 'focus' ? 2 : 1));

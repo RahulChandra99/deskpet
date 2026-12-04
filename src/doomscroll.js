@@ -58,6 +58,21 @@ async function macCheck() {
   return url !== null && isDoomUrl(url);
 }
 
+// Close the front tab, but only if it's still a doomscroll tab right now.
+// Checked again here because you might have switched tabs since the last look.
+async function macClose() {
+  const asn = await run('lsappinfo', ['front']);
+  const info = asn && (await run('lsappinfo', ['info', '-only', 'bundleid', asn]));
+  const id = /bundleID="([^"]+)"/.exec(info || '')?.[1];
+  if (!id || (!CHROMIUM.has(id) && !SAFARI.has(id))) return false;
+  const tab = SAFARI.has(id) ? 'current tab' : 'active tab';
+  const url = await run('osascript', ['-e', `tell application id "${id}" to get URL of ${tab} of front window`], 5000);
+  if (!url || !isDoomUrl(url)) return false;
+  const done = await run('osascript', ['-e', `tell application id "${id}" to close ${tab} of front window`], 5000);
+  if (process.env.DESKPET_DEBUG) console.log(`[doom] closed ${id} tab: ${done !== null}`);
+  return done !== null;
+}
+
 // ---------- Windows ----------
 let ps = null;
 let lastTitle = '';
@@ -88,6 +103,21 @@ function startWindowsWatcher() {
   ps.on('error', () => { ps = null; });
 }
 
+// Windows has no way to ask a browser for its tab, so: if the front window's
+// title is still a feed, press Ctrl+W in it. (Untested.)
+async function winClose() {
+  if (!isDoomTitle(lastTitle)) return false;
+  const ok = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(New-Object -ComObject WScript.Shell).SendKeys('^w')"], 5000);
+  return ok !== null;
+}
+
+function closeTab() {
+  if (process.env.DESKPET_FAKE_DOOM) return Promise.resolve(true);
+  if (process.platform === 'darwin') return macClose();
+  if (process.platform === 'win32') return winClose();
+  return Promise.resolve(false);
+}
+
 // ---------- start / stop ----------
 let timer = null;
 
@@ -113,4 +143,4 @@ function stop() {
   if (ps) { ps.kill(); ps = null; }
 }
 
-module.exports = { start, stop, isDoomUrl, isDoomTitle };
+module.exports = { start, stop, closeTab, isDoomUrl, isDoomTitle };

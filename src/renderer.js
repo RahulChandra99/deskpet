@@ -276,8 +276,14 @@ function update() {
       }
       break;
     case 'watch':
-      // Sitting by you, sadly, while you doomscroll.
+      // Sitting by you, sadly, while you doomscroll. After a while (straight
+      // away during focus) your first pet reaches out and closes the tab.
       if (pet.tick % 30 === 0) faceCursor();
+      if (PET === 0 && prefs.swatTabs && ++pet.watched > (focus.phase === 'focus' ? 2 : SWAT_AFTER) * FPS) {
+        setState('swat', SWAT_TICKS);
+        say('text', 1, 'enough!');
+        break;
+      }
       if (--pet.timer <= 0) {
         pet.timer = secs(8, 14);
         A.whimper();
@@ -286,6 +292,9 @@ function update() {
       break;
     case 'desk':
       atDesk();
+      break;
+    case 'swat':
+      swat();
       break;
     case 'dream':
       // Sitting up, staring into the distance. Goes to sleep if you stay away.
@@ -528,7 +537,7 @@ function onHealth(h) {
   const was = health.scrolling;
   health = h;
   if (!prefs.doomHealth) return;
-  const busy = ['hidden', 'leave', 'notify', 'held', 'break'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
+  const busy = ['hidden', 'leave', 'notify', 'held', 'break', 'swat'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
   if (h.scrolling && !was && !busy) {
     // Come and sit by you looking sad. In the middle of a focus session, it's cross too.
     if (focus.phase === 'focus') say('text', 2, 'focus!');
@@ -536,15 +545,44 @@ function onHealth(h) {
     runToYou(() => {
       faceCursor();
       A.whimper();
+      pet.watched = 0;
       setState('watch', secs(3, 5));
     });
   }
+  if (h.swatted) return; // swat() does its own celebrating
   if (!h.scrolling && was && (pet.state === 'watch' || pet.state === 'run')) {
     // You stopped. Happy hop.
     pet.onArrive = null;
     say('heart', 1.5);
     speak();
     hop(8);
+  }
+}
+
+// ---------- swatting the tab shut ----------
+const SWAT_AFTER = 8; // seconds of watching you scroll before it does something about it
+const SWAT_TICKS = 30;
+
+// Wind up for half a second, swing the paw out, close the tab at full stretch.
+function swat() {
+  const n = SWAT_TICKS - pet.timer;
+  pet.reach = n < 14 ? 0 : Math.min(1, (n - 14) / 3);
+  if (n === 17) {
+    A.mrrp(1.5);
+    desk.closeTab().then((closed) => {
+      if (closed) {
+        say('text', 1.6, 'bap!');
+        setTimeout(() => { say('heart', 1.5); speak(); }, 1300);
+      } else {
+        // Already gone, or it couldn't reach it: go back to watching.
+        pet.watched = 0;
+      }
+    });
+  }
+  if (--pet.timer <= 0) {
+    pet.reach = 0;
+    if (health.scrolling && prefs.doomHealth) { pet.watched = 0; setState('watch', secs(3, 5)); }
+    else setState('sit', secs(2, 4));
   }
 }
 
@@ -650,7 +688,7 @@ const POSES = {
   walk: 'walk', run: 'run', chase: 'run', leave: 'run',
   sit: 'sit', notify: 'sit', watch: 'sit', play: 'play',
   sleep: 'sleep', lie: 'lie', fall: 'jump', stretch: 'stretch', held: 'held',
-  desk: 'desk', dream: 'sit', break: 'sleep',
+  desk: 'desk', dream: 'sit', break: 'sleep', swat: 'swat',
 };
 
 function drawPet() {
@@ -667,6 +705,7 @@ function drawPet() {
     x: pet.state === 'desk' ? DW / 2 - 8 : DW / 2, // leave room for the mouse
     y: DG,
     look,
+    reach: pet.reach || 0,
     basket: pet.state === 'break',
     desk: {
       left: d.left, right: d.right, leftDown: d.leftDown > 0, rightDown: d.rightDown > 0,
