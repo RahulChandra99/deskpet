@@ -1,0 +1,16 @@
+{
+  "category": "apps",
+  "items": [
+    {
+      "title": "DeskCat",
+      "summary": "A pixel cat that walks, naps and gets carried around your Mac or Windows desktop.",
+      "highlights": [
+        "Transparent always-on-top Electron window that only catches clicks on the cat's own pixels",
+        "Sprite drawn from character grids, no image assets"
+      ],
+      "tags": ["Electron", "JavaScript", "macOS", "Windows"],
+      "image": "docs/screenshot.png",
+      "status": "hidden"
+    }
+  ]
+}

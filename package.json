@@ -1,0 +1,31 @@
+{
+  "name": "desk-cat",
+  "version": "0.1.0",
+  "description": "A little pixel cat that lives on your desktop",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.rahulchandra.deskcat",
+    "productName": "DeskCat",
+    "files": [
+      "src/**/*"
+    ],
+    "mac": {
+      "target": "dmg",
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}
