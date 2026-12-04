@@ -17,7 +17,8 @@
     "mac": {
       "target": "dmg",
       "extendInfo": {
-        "LSUIElement": true
+        "LSUIElement": true,
+        "NSMicrophoneUsageDescription": "DeskCat listens to how loud the room is so the cat can react when you talk. Audio never leaves your computer."
       }
     },
     "win": {

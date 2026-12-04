@@ -1,5 +1,6 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, systemPreferences, Notification } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const Sprites = require('./sprites');
 
 const WIN_W = 120;
@@ -9,6 +10,34 @@ const isMac = process.platform === 'darwin';
 let win;
 let tray;
 let napping = false;
+
+// ---------- settings, saved between launches ----------
+const DEFAULTS = { sound: true, listen: true };
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { ...DEFAULTS };
+
+function loadSettings() {
+  try {
+    settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
+  } catch {
+    settings = { ...DEFAULTS };
+  }
+}
+
+function setSetting(key, value) {
+  settings[key] = value;
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  if (win && !win.isDestroyed()) win.webContents.send('settings', settings);
+  if (tray) tray.setContextMenu(buildMenu());
+}
+
+// macOS asks the user once. Windows handles it in Settings > Privacy > Microphone.
+async function micAllowed() {
+  if (!isMac) return true;
+  if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true;
+  return systemPreferences.askForMediaAccess('microphone');
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -31,6 +60,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
@@ -38,7 +68,9 @@ function createWindow() {
   if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Start click-through; the renderer turns it off while the mouse is over the cat.
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.loadFile(path.join(__dirname, 'index.html'));
+  win.loadFile(path.join(__dirname, 'index.html'), process.env.DESKCAT_DEBUG ? { query: { debug: '1' } } : {});
+  // DESKCAT_DEBUG=1 npm start prints the renderer's console (mic levels) to the terminal.
+  if (process.env.DESKCAT_DEBUG) win.webContents.on('console-message', (e) => console.log('[cat]', e.message));
 }
 
 // Tray icon: the cat's face drawn from the sprite at 2x.
@@ -73,6 +105,14 @@ function buildMenu() {
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
     { label: 'Call cat here', click: () => send('come') },
     { type: 'separator' },
+    { label: 'Sounds', type: 'checkbox', checked: settings.sound, click: (i) => setSetting('sound', i.checked) },
+    {
+      label: 'Listen to mic',
+      type: 'checkbox',
+      checked: settings.listen,
+      click: async (i) => setSetting('listen', i.checked && (await micAllowed())),
+    },
+    { type: 'separator' },
     {
       label: 'Open at login',
       type: 'checkbox',
@@ -99,7 +139,20 @@ ipcMain.handle('position', () => {
   return { x, y, w: WIN_W, h: WIN_H };
 });
 
-ipcMain.handle('work-area', (_e, x, y) => screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) }).workArea);
+ipcMain.handle('displays', () => {
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  // DESKCAT_FAKE_SCREENS=1 splits one screen into two with different floors,
+  // for testing the walk between monitors without a second monitor.
+  if (process.env.DESKCAT_FAKE_SCREENS && areas.length === 1) {
+    const a = areas[0];
+    const half = Math.floor(a.width / 2);
+    return [
+      { x: a.x, y: a.y, width: half, height: a.height },
+      { x: a.x + half, y: a.y, width: a.width - half, height: a.height - 200 },
+    ];
+  }
+  return areas;
+});
 
 ipcMain.handle('cursor', () => screen.getCursorScreenPoint());
 
@@ -111,6 +164,18 @@ ipcMain.on('click-through', (_e, on) => {
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(on, { forward: true });
 });
 
+ipcMain.handle('settings', () => settings);
+
+ipcMain.on('mic-failed', () => {
+  setSetting('listen', false);
+  new Notification({
+    title: 'DeskCat can\'t hear you',
+    body: isMac
+      ? 'Allow microphone access in System Settings > Privacy & Security > Microphone, then turn on Listen to mic.'
+      : 'Allow microphone access in Settings > Privacy & security > Microphone, then turn on Listen to mic.',
+  }).show();
+});
+
 ipcMain.on('state', (_e, state) => {
   const next = state === 'sleep';
   if (next !== napping) {
@@ -119,12 +184,18 @@ ipcMain.on('state', (_e, state) => {
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (isMac) app.dock.hide();
+  loadSettings();
+  // The cat's page is the only thing we load, so it may use the mic and nothing else.
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media');
+  if (settings.listen && !(await micAllowed())) settings.listen = false;
   createWindow();
   createTray();
   screen.on('display-metrics-changed', () => send('screens-changed'));
   screen.on('display-removed', () => send('screens-changed'));
+  screen.on('display-added', () => send('screens-changed'));
 });
 
 app.on('window-all-closed', () => app.quit());

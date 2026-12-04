@@ -13,9 +13,16 @@
   const HEIGHT = 14;
 
   // Head occupies the right 10 columns of rows 0-6.
-  const HEAD_TOP = ['..o....o..', '.obo..obo.', 'obpbbbbpbo', 'obbbbbbbbo'];
-  const EYES_OPEN = ['obbebbbebo', 'obbebpbebo'];
-  const EYES_SHUT = ['obbbbbbbbo', 'obbobpbobo'];
+  const EARS = {
+    up: ['..o....o..', '.obo..obo.'],
+    twitch: ['..o.......', '.obo..ooo.'], // right ear flicks flat
+  };
+  const HEAD_TOP = ['obpbbbbpbo', 'obbbbbbbbo'];
+  const EYES = {
+    open: ['obbebbbebo', 'obbebpbebo'],
+    shut: ['obbbbbbbbo', 'obbobpbobo'],
+    wide: ['obeebbeebo', 'obeebpeebo'], // listening
+  };
   const HEAD_BOTTOM = ['obbbbbbbbo'];
 
   // Tail occupies the left 4 columns of rows 0-6.
@@ -38,8 +45,8 @@
     loaf: ['..oooo..........oooo....', '........................'],
   };
 
-  function build({ eyes = 'open', tail = 'up', legs = 'stepA' } = {}) {
-    const head = [...HEAD_TOP, ...(eyes === 'open' ? EYES_OPEN : EYES_SHUT), ...HEAD_BOTTOM];
+  function build({ eyes = 'open', tail = 'up', legs = 'stepA', ears = 'up' } = {}) {
+    const head = [...EARS[ears], ...HEAD_TOP, ...EYES[eyes], ...HEAD_BOTTOM];
     const rows = [];
     for (let r = 0; r < 7; r++) rows.push(TAILS[tail][r] + '.'.repeat(10) + head[r]);
     rows.push(...BODY, ...LEGS[legs]);

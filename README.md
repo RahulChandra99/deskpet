@@ -4,7 +4,7 @@ A small pixel cat that lives on your desktop. It walks along the top of the Dock
 
 ![DeskCat napping above the Dock](docs/screenshot.png)
 
-The idea came from a reel of a desktop cat that stops you doomscrolling. That part isn't built yet. Right now it's just the cat.
+The idea came from a reel of a desktop cat that stops you doomscrolling. That part isn't built yet. Right now it's just the cat, with sound and hearing.
 
 ## Run it
 
@@ -13,7 +13,21 @@ npm install
 npm start
 ```
 
-Look for the cat's face in the menu bar (Mac) or system tray (Windows). It has Take a nap, Call cat here, Open at login and Quit.
+Look for the cat's face in the menu bar (Mac) or system tray (Windows). It has Take a nap, Call cat here, Sounds, Listen to mic, Open at login and Quit.
+
+## Every monitor
+
+The cat walks across all your screens. At the edge of one it carries straight on to the next, and if that screen's floor is higher or lower (different sizes, or a Dock on only one) it hops up or drops down and keeps walking. It only turns around at the outer edges. On a Mac it also shows on every Space and over full-screen apps.
+
+`DESKCAT_FAKE_SCREENS=1 npm start` splits a single screen into two with different floors, so you can test this without a second monitor.
+
+## Sound and hearing
+
+The cat meows, purrs when you pet it and gives a little "mrrp" when it wakes up. There are no sound files. Every noise is built live with Web Audio in `src/audio.js`, so a meow is a buzzy tone that rises and falls, pushed through filters that sweep like a mouth opening.
+
+It also listens to your mic level (not the words). Talk and it stops, turns toward your mouse pointer and opens its eyes wide. Talk near it while it's asleep and its ear flicks, and if you keep going it wakes up. A clap or a bang makes it jump. It keeps a running guess of how loud the room normally is, so a fan or the AC doesn't count as talking, and it ignores the mic while it's making noise itself. Audio never leaves your computer. While listening is on, the Mac shows the orange mic dot.
+
+`DESKCAT_DEBUG=1 npm start` prints mic levels to the terminal, which helps when tuning the thresholds at the top of the hearing section in `src/renderer.js`.
 
 To build an installer, run `npm run dist:mac` on a Mac or `npm run dist:win` on Windows.
 
