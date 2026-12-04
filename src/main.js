@@ -147,9 +147,9 @@ function keysAllowed() {
   if (!isMac || systemPreferences.isTrustedAccessibilityClient(false)) return true;
   systemPreferences.isTrustedAccessibilityClient(true); // shows the prompt
   if (!axWait) {
-    const until = Date.now() + 5 * 60 * 1000;
+    // Keep checking however long it takes; it's one cheap call every 2 seconds.
     axWait = setInterval(() => {
-      if (systemPreferences.isTrustedAccessibilityClient(false) || Date.now() > until || !settings.typing) {
+      if (systemPreferences.isTrustedAccessibilityClient(false) || !settings.typing) {
         clearInterval(axWait);
         axWait = null;
         if (settings.typing) startTyping();
