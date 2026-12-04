@@ -73,6 +73,79 @@
     markBusy(len);
   }
 
+  // A bark: a low buzzy tone that drops fast, with a puff of noise at the start. Twice.
+  function woof() {
+    if (muted) return;
+    const a = ac();
+    [0, 0.22].forEach((offset) => {
+      const t = a.currentTime + offset;
+      const len = 0.16;
+      const osc = a.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(150, t + len);
+      const lp = a.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, t);
+      lp.frequency.exponentialRampToValueAtTime(500, t + len);
+      const env = a.createGain();
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(1, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.01, t + len);
+      osc.connect(lp).connect(env).connect(out(0.45));
+      osc.start(t);
+      osc.stop(t + len + 0.02);
+    });
+    markBusy(0.45);
+  }
+
+  // Bunnies are mostly quiet, so a soft little "boop".
+  function boop() {
+    if (muted) return;
+    const a = ac();
+    const t = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(900, t);
+    osc.frequency.exponentialRampToValueAtTime(1500, t + 0.09);
+    const env = a.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(1, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.01, t + 0.14);
+    osc.connect(env).connect(out(0.3));
+    osc.start(t);
+    osc.stop(t + 0.15);
+    markBusy(0.15);
+  }
+
+  // A fox yip: a high, sharp rising cry.
+  function yip() {
+    if (muted) return;
+    const a = ac();
+    const t = a.currentTime;
+    const len = 0.2;
+    const osc = a.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(650, t);
+    osc.frequency.linearRampToValueAtTime(1150, t + len * 0.5);
+    osc.frequency.linearRampToValueAtTime(900, t + len);
+    const bp = a.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 4;
+    bp.frequency.value = 1800;
+    const env = a.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(1, t + 0.02);
+    env.gain.linearRampToValueAtTime(0, t + len);
+    osc.connect(bp).connect(env).connect(out(0.5));
+    osc.start(t);
+    osc.stop(t + len);
+    markBusy(len);
+  }
+
+  const VOICES = { cat: meow, puppy: woof, bunny: boop, fox: yip };
+  const speak = (species) => (VOICES[species] || meow)();
+
   // Short rolled "mrrp", for waking up or being startled.
   function mrrp(pitch = 1) {
     if (muted) return;
@@ -201,6 +274,7 @@
   };
 
   root.CatAudio = {
+    speak,
     meow,
     mrrp,
     purr,

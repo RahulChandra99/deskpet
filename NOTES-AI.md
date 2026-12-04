@@ -10,3 +10,6 @@
 - The first version of "come back out when hiding is switched off" reused the run-to-you code, which ends by holding up a note. With no note waiting it showed an empty "done!" bubble. Caught while reading the code back, before it shipped. Now it only holds a note if there is one.
 - Two finished chats showed as "+2 chats", which reads like two more on top of the one shown. Changed to "2 chats" after seeing it on screen.
 - Tested the hook path without waiting for real Claude runs by posting fake hook JSON with curl and reading the cat's state through Electron's remote debugger.
+- The first redraw had a body so long the cat looked like a dachshund. Rendered every animal and pose to one PNG before wiring anything up, saw it, and cut four pixels off the body.
+- The Customise window was too short and cut off the Done button, and its `<title>` tag overrode the window title, so the pet's name didn't show in the title bar. Both caught from a screenshot.
+- In development, "Open at login" registers bare Electron.app, not DeskCat, because macOS login items ignore launch arguments. Only a packaged DeskCat.app fixes it properly.

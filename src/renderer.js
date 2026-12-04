@@ -8,9 +8,13 @@ const ctx = canvas.getContext('2d', { willReadFrequently: true });
 const FPS = 30;
 const PX = 4; // screen pixels per sprite pixel
 const SPR_W = S.WIDTH * PX;
-const SPR_H = S.HEIGHT * PX;
 const SX = Math.round((canvas.width - SPR_W) / 2);
-const SY = canvas.height - SPR_H;
+// Top of the sprite. Animals have different heights (bunny ears), so draw() sets it per frame.
+let SY = canvas.height - 15 * PX;
+// Colours for the chosen coat and accessory; applySettings() swaps it.
+let pal = S.palette();
+const word = () => (S.SPECIES[prefs.species] || S.SPECIES.cat).word;
+const speak = () => A.speak(prefs.species);
 const WALK_SPEED = 1.5;
 const GRAVITY = 1.2;
 const RUN_SPEED = 6;
@@ -168,7 +172,7 @@ function update() {
       if (--cat.timer <= 0 && cat.nags < 3) {
         cat.nags++;
         cat.timer = 25 * FPS;
-        A.meow();
+        speak();
       }
       break;
     case 'leave':
@@ -183,7 +187,7 @@ function update() {
 // ---------- Claude Code notes ----------
 // cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'desk-cat' }].
 cat.notes = [];
-let prefs = { hideIdle: false, claudeNotes: true, allScreens: true };
+let prefs = { hideIdle: false, claudeNotes: true, allScreens: true, species: 'cat', coat: 'cream', accessory: 'none', accent: 'red', petName: 'Mochi' };
 // Hiding only makes sense while the cat has Claude news to come out for.
 const hiding = (p = prefs) => p.hideIdle && p.claudeNotes;
 
@@ -243,8 +247,8 @@ function arrived() {
   if (!cat.notes.length) { setState('sit', secs(2, 4)); return; }
   cat.nags = 0;
   setState('notify', 25 * FPS);
-  if (cat.notes.some((n) => n.kind === 'needs')) { A.mrrp(); setTimeout(A.meow, 250); }
-  else { A.meow(); setTimeout(A.meow, 700); }
+  if (cat.notes.some((n) => n.kind === 'needs')) { A.mrrp(); setTimeout(speak, 250); }
+  else { speak(); setTimeout(speak, 700); }
 }
 
 // You clicked the cat while it was holding a note.
@@ -324,7 +328,7 @@ function pet() {
   if (cat.state === 'notify' || cat.state === 'run') { acknowledge(); return; }
   if (cat.state === 'sleep') { wake(); return; }
   if (Math.random() < 0.5) { say('heart', 1.6); A.purr(1.6); }
-  else { say('meow'); A.meow(); }
+  else { say('meow'); speak(); }
   if (cat.state === 'walk') setState('sit', secs(2, 4));
 }
 
@@ -332,6 +336,7 @@ function pet() {
 
 const frameCache = new Map();
 function frame(opts) {
+  opts = { ...opts, species: prefs.species, accessory: prefs.accessory };
   const key = JSON.stringify(opts);
   if (!frameCache.has(key)) frameCache.set(key, S.build(opts));
   return frameCache.get(key);
@@ -372,7 +377,7 @@ function drawPixels(rows, x0, y0, scale, flip) {
     for (let c = 0; c < w; c++) {
       const ch = rows[r][c];
       if (ch === '.') continue;
-      ctx.fillStyle = S.COLORS[ch];
+      ctx.fillStyle = pal[ch];
       const col = flip ? w - 1 - c : c;
       ctx.fillRect(x0 + col * scale, y0 + r * scale, scale, scale);
     }
@@ -381,7 +386,7 @@ function drawPixels(rows, x0, y0, scale, flip) {
 
 // Middle of the cat's head in canvas coordinates (head is on the right of the sprite).
 function headX() {
-  const headCol = 19;
+  const headCol = S.HEAD_X + 7;
   return cat.dir > 0 ? SX + headCol * PX : SX + (S.WIDTH - 1 - headCol) * PX;
 }
 
@@ -398,13 +403,13 @@ function drawNote() {
   const bob = Math.floor(cat.tick / 15) % 2;
   const by = SY - 40 + bob;
   ctx.fillStyle = done ? '#fffaf0' : '#fff1c9';
-  ctx.strokeStyle = S.COLORS.o;
+  ctx.strokeStyle = pal.o;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(bx, by, bw, 34, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = S.COLORS.o;
+  ctx.fillStyle = pal.o;
   ctx.fillText(top, bx + 6, by + 14);
   ctx.font = '10px monospace';
   ctx.fillText(bottom, bx + 6, by + 27);
@@ -414,7 +419,7 @@ function drawBubble() {
   if (cat.state === 'notify' || (cat.state === 'run' && cat.notes.length)) { drawNote(); return; }
   const hx = headX();
   if (cat.state === 'sleep') {
-    ctx.fillStyle = S.COLORS.o;
+    ctx.fillStyle = pal.o;
     ctx.font = 'bold 12px monospace';
     const phase = (cat.tick % 60) / 60;
     ctx.globalAlpha = 1 - phase * 0.6;
@@ -426,7 +431,7 @@ function drawBubble() {
   }
   if (cat.listen > 0 && !cat.bubble) {
     // Little sound waves by the cat's ear.
-    ctx.strokeStyle = S.COLORS.o;
+    ctx.strokeStyle = pal.o;
     ctx.lineWidth = 2;
     const side = cat.dir > 0 ? 1 : -1;
     const ex = hx + side * 20;
@@ -447,20 +452,20 @@ function drawBubble() {
     drawPixels(S.HEART, hx - 10, SY - 22 - rise, 3, false);
     return;
   }
-  const text = cat.bubble.kind === 'meow' ? 'meow' : '!';
+  const text = cat.bubble.kind === 'meow' ? word() : '!';
   ctx.font = 'bold 12px monospace';
   const tw = ctx.measureText(text).width;
   const bw = tw + 12;
   const bx = Math.max(2, Math.min(canvas.width - bw - 2, hx - bw / 2));
   const by = SY - 26;
   ctx.fillStyle = '#fffaf0';
-  ctx.strokeStyle = S.COLORS.o;
+  ctx.strokeStyle = pal.o;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(bx, by, bw, 20, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = S.COLORS.o;
+  ctx.fillStyle = pal.o;
   ctx.fillText(text, bx + 6, by + 14);
 }
 
@@ -468,7 +473,9 @@ function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   // Slow breathing while asleep.
   const breathe = cat.state === 'sleep' && Math.floor(cat.tick / 30) % 2 ? 1 : 0;
-  drawPixels(currentFrame(), SX, SY + breathe, PX, cat.dir < 0);
+  const rows = currentFrame();
+  SY = canvas.height - rows.length * PX;
+  drawPixels(rows, SX, SY + breathe, PX, cat.dir < 0);
   drawBubble();
 }
 
@@ -543,13 +550,16 @@ desk.onCommand(async (cmd) => {
     setState('fall');
     updateArea();
     say('meow');
-    A.meow();
+    speak();
   }
 });
 
 async function applySettings(s) {
   const wasHiding = hiding();
   prefs = s;
+  pal = S.palette(s.coat, s.accent);
+  frameCache.clear();
+  canvas.title = s.petName; // shows the name when you hover over the pet
   if (!s.claudeNotes && cat.notes.length) {
     // Switched off while holding a note: drop it.
     cat.notes = [];

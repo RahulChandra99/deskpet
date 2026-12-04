@@ -4,8 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const Sprites = require('./sprites');
 
-const WIN_W = 120;
-const WIN_H = 110;
+const WIN_W = 128;
+const WIN_H = 130;
 const isMac = process.platform === 'darwin';
 
 let win;
@@ -25,6 +25,21 @@ const FEATURES = [
 const DEFAULTS = {
   ...Object.fromEntries(FEATURES.map((f) => [f.key, f.on])),
   hideIdle: false, // an option of claudeNotes, not a feature of its own
+  // Look and name, set in the Customise window.
+  petName: 'Mochi',
+  species: 'cat',
+  coat: 'cream',
+  accessory: 'none',
+  accent: 'red',
+};
+
+// What the Customise window may change, and what counts as a valid value.
+const LOOK = {
+  petName: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 20,
+  species: (v) => v in Sprites.SPECIES,
+  coat: (v) => v in Sprites.COATS,
+  accessory: (v) => v in Sprites.ACCESSORIES,
+  accent: (v) => v in Sprites.ACCENTS,
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
@@ -39,6 +54,11 @@ function loadSettings() {
 
 function setSetting(key, value) {
   settings[key] = value;
+  if (tray && key in LOOK) {
+    tray.setImage(trayIcon());
+    tray.setToolTip(settings.petName);
+  }
+  if (customiseWin && !customiseWin.isDestroyed()) customiseWin.webContents.send('settings', settings);
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   if (win && !win.isDestroyed()) win.webContents.send('settings', settings);
@@ -87,34 +107,71 @@ function createWindow() {
 }
 
 // Tray icon: the cat's face drawn from the sprite at 2x.
+// Tray icon: your pet's face, drawn from its sprite at 2x for sharp Retina menus.
 function trayIcon() {
-  const rows = Sprites.build({ legs: 'loaf' });
-  const size = 22;
-  const scale = 2;
+  const sp = Sprites.SPECIES[settings.species] || Sprites.SPECIES.cat;
+  const rows = Sprites.build({ species: settings.species, legs: 'loaf', accessory: settings.accessory });
+  const pal = Sprites.palette(settings.coat, settings.accent);
+  const size = 36; // 18pt at scale factor 2
+  const headRows = sp.ears + 9;
+  const scale = headRows * 2 > size ? 1 : 2;
+  const top = Math.round((size - headRows * scale) / 2);
+  const left = Math.round((size - Sprites.HEAD_W * scale) / 2);
   const buf = Buffer.alloc(size * size * 4);
-  // Face is columns 14-23, rows 1-8 of the loaf frame.
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 10; c++) {
-      const ch = rows[r + 1][c + 14];
+  for (let r = 0; r < headRows; r++) {
+    for (let c = 0; c < Sprites.HEAD_W; c++) {
+      const ch = rows[r + 1][c + Sprites.HEAD_X]; // +1: loaf frames sit a row lower
       if (ch === '.') continue;
-      const hex = Sprites.COLORS[ch];
-      const [R, G, B] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      const [R, G, B] = [1, 3, 5].map((i) => parseInt(pal[ch].slice(i, i + 2), 16));
       for (let dy = 0; dy < scale; dy++) {
         for (let dx = 0; dx < scale; dx++) {
-          const x = 1 + c * scale + dx;
-          const y = 3 + r * scale + dy;
-          const i = (y * size + x) * 4;
+          const i = ((top + r * scale + dy) * size + left + c * scale + dx) * 4;
           buf[i] = B; buf[i + 1] = G; buf[i + 2] = R; buf[i + 3] = 255; // BGRA
         }
       }
     }
   }
-  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+  return nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 });
 }
+
+// ---------- Customise window ----------
+let customiseWin = null;
+
+function openCustomise() {
+  if (customiseWin && !customiseWin.isDestroyed()) {
+    customiseWin.show();
+    customiseWin.focus();
+    return;
+  }
+  customiseWin = new BrowserWindow({
+    width: 380,
+    height: 640,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: `Customise ${settings.petName}`,
+    backgroundColor: '#fbf6ee',
+    webPreferences: { preload: path.join(__dirname, 'customise-preload.js') },
+  });
+  customiseWin.setMenuBarVisibility(false);
+  customiseWin.loadFile(path.join(__dirname, 'customise.html'));
+  if (isMac) app.focus({ steal: true });
+  customiseWin.on('closed', () => { customiseWin = null; });
+}
+
+ipcMain.on('customise:set', (_e, key, value) => {
+  if (!(key in LOOK) || !LOOK[key](value)) return; // ignore anything unexpected
+  setSetting(key, key === 'petName' ? value.trim() : value);
+  if (key === 'petName' && customiseWin) customiseWin.setTitle(`Customise ${settings.petName}`);
+});
 
 function buildMenu() {
   const login = app.getLoginItemSettings().openAtLogin;
   return Menu.buildFromTemplate([
+    { label: settings.petName, enabled: false },
+    { label: `Customise ${settings.petName}...`, click: openCustomise },
+    { type: 'separator' },
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
     { label: 'Call cat here', click: () => send('come') },
     { type: 'separator' },
@@ -149,7 +206,7 @@ function send(cmd) {
 
 function createTray() {
   tray = new Tray(trayIcon());
-  tray.setToolTip('DeskCat');
+  tray.setToolTip(settings.petName);
   tray.setContextMenu(buildMenu());
 }
 
@@ -238,7 +295,7 @@ function startHookServer() {
 ipcMain.on('mic-failed', () => {
   setSetting('listen', false);
   new Notification({
-    title: 'DeskCat can\'t hear you',
+    title: `${settings.petName} can't hear you`,
     body: isMac
       ? 'Allow microphone access in System Settings > Privacy & Security > Microphone, then turn on Listen to mic.'
       : 'Allow microphone access in Settings > Privacy & security > Microphone, then turn on Listen to mic.',
@@ -263,6 +320,7 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   startHookServer();
+  if (process.env.DESKCAT_CUSTOMISE) openCustomise(); // for testing without clicking the tray
   screen.on('display-metrics-changed', () => send('screens-changed'));
   screen.on('display-removed', () => send('screens-changed'));
   screen.on('display-added', () => send('screens-changed'));

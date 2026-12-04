@@ -1,6 +1,6 @@
 # DeskCat
 
-A small pixel cat that lives on your desktop. It walks along the top of the Dock (or the Windows taskbar), sits, naps, and wanders off again. Click it to pet it. Drag it somewhere and let go and it drops back down. It runs on macOS and Windows from one Electron codebase.
+A small pixel pet that lives on your desktop: a cat by default, or a puppy, bunny or fox. It walks along the top of the Dock (or the Windows taskbar), sits, naps, and wanders off again. Click it to pet it. Drag it somewhere and let go and it drops back down. It runs on macOS and Windows from one Electron codebase.
 
 ![DeskCat napping above the Dock](docs/screenshot.png)
 
@@ -14,6 +14,12 @@ npm start
 ```
 
 Look for the cat's face in the menu bar (Mac) or system tray (Windows).
+
+## Make it yours
+
+Pick **Customise...** in the menu to change your pet. There are four animals (cat, puppy, bunny and fox), each with its own ears, tail, face and voice. A puppy barks, a bunny boops and a fox yips. Under that are seven coat colours, an accessory (bow, collar with a bell, or flower) in five colours, and a name. The name shows when you hover over your pet, at the top of the menu and in its messages. Changes show up on your desktop as you make them. The menu bar icon is your pet's face too.
+
+All the art lives in `src/sprites.js` as character grids. Each animal is just a head (ears and face) and two tail poses, and they share a body and legs. Eyes, blush and accessories get painted on top, so adding a new animal is mostly drawing one head.
 
 ## Menu
 
