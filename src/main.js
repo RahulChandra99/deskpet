@@ -12,8 +12,20 @@ let win;
 let tray;
 let napping = false;
 
-// ---------- settings, saved between launches ----------
-const DEFAULTS = { sound: true, listen: true, hideIdle: false };
+// ---------- features and settings, saved between launches ----------
+// Every feature gets a switch in the tray menu, on by default.
+// To add one: add a line here, then check settings.<key> wherever the feature runs.
+// `allow` runs before switching on and can refuse (e.g. mic permission).
+const FEATURES = [
+  { key: 'claudeNotes', label: 'Tell me when Claude is done', on: true },
+  { key: 'allScreens', label: 'Walk across all screens', on: true },
+  { key: 'sound', label: 'Sounds', on: true },
+  { key: 'listen', label: 'Listen to mic', on: true, allow: () => micAllowed() },
+];
+const DEFAULTS = {
+  ...Object.fromEntries(FEATURES.map((f) => [f.key, f.on])),
+  hideIdle: false, // an option of claudeNotes, not a feature of its own
+};
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
 
@@ -105,19 +117,19 @@ function buildMenu() {
   return Menu.buildFromTemplate([
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
     { label: 'Call cat here', click: () => send('come') },
+    { type: 'separator' },
+    ...FEATURES.map((f) => ({
+      label: f.label,
+      type: 'checkbox',
+      checked: settings[f.key],
+      click: async (i) => setSetting(f.key, i.checked && (!f.allow || (await f.allow()))),
+    })),
     {
       label: 'Hide until Claude needs me',
       type: 'checkbox',
       checked: settings.hideIdle,
+      enabled: settings.claudeNotes,
       click: (i) => setSetting('hideIdle', i.checked),
-    },
-    { type: 'separator' },
-    { label: 'Sounds', type: 'checkbox', checked: settings.sound, click: (i) => setSetting('sound', i.checked) },
-    {
-      label: 'Listen to mic',
-      type: 'checkbox',
-      checked: settings.listen,
-      click: async (i) => setSetting('listen', i.checked && (await micAllowed())),
     },
     { type: 'separator' },
     {
@@ -216,7 +228,7 @@ function startHookServer() {
       let body;
       try { body = JSON.parse(raw); } catch { return; }
       const note = hookToNote(body);
-      if (note && win && !win.isDestroyed()) win.webContents.send('claude', note);
+      if (note && settings.claudeNotes && win && !win.isDestroyed()) win.webContents.send('claude', note);
     });
   });
   server.on('error', (err) => console.warn(`Hook listener on port ${HOOK_PORT} failed: ${err.message}`));

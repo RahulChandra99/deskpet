@@ -13,7 +13,20 @@ npm install
 npm start
 ```
 
-Look for the cat's face in the menu bar (Mac) or system tray (Windows). It has Take a nap, Call cat here, Sounds, Listen to mic, Open at login and Quit.
+Look for the cat's face in the menu bar (Mac) or system tray (Windows).
+
+## Menu
+
+Every feature has its own switch in that menu, and they all start on:
+
+- Tell me when Claude is done
+- Walk across all screens
+- Sounds
+- Listen to mic
+
+Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also has Take a nap, Call cat here, Open at login and Quit. Your choices are saved between launches.
+
+Adding a feature means adding one line to `FEATURES` at the top of `src/main.js`, then checking `settings.<key>` wherever the feature runs.
 
 ## Every monitor
 

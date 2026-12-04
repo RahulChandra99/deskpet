@@ -68,6 +68,7 @@ function nearest(list, x, y) {
 
 // Another screen that carries on at column x, if there is one.
 function screenAcross(x) {
+  if (!prefs.allScreens) return null;
   const beside = displays.filter((a) => a !== cat.area && x >= a.x && x < a.x + a.width);
   return nearest(beside, x, cat.y + cat.h);
 }
@@ -182,7 +183,9 @@ function update() {
 // ---------- Claude Code notes ----------
 // cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'desk-cat' }].
 cat.notes = [];
-let prefs = { hideIdle: false };
+let prefs = { hideIdle: false, claudeNotes: true, allScreens: true };
+// Hiding only makes sense while the cat has Claude news to come out for.
+const hiding = (p = prefs) => p.hideIdle && p.claudeNotes;
 
 function hide() {
   setState('hidden');
@@ -212,6 +215,7 @@ async function spotNearYou() {
 }
 
 async function claudeNote(note) {
+  if (!prefs.claudeNotes) return;
   const same = cat.notes.find((n) => n.kind === note.kind && n.project === note.project);
   if (!same) cat.notes.push(note);
   if (cat.state === 'held') return; // you're already holding it
@@ -248,7 +252,7 @@ function acknowledge() {
   cat.notes = [];
   desk.focusClaude();
   say('heart', 1);
-  if (prefs.hideIdle) setTimeout(goHide, 600);
+  if (hiding()) setTimeout(goHide, 600);
   else setState('sit', secs(2, 4));
 }
 
@@ -544,10 +548,15 @@ desk.onCommand(async (cmd) => {
 });
 
 async function applySettings(s) {
-  const wasHiding = prefs.hideIdle;
+  const wasHiding = hiding();
   prefs = s;
-  if (s.hideIdle && !wasHiding && !['hidden', 'leave', 'notify', 'run'].includes(cat.state)) goHide();
-  if (!s.hideIdle && wasHiding && cat.state === 'hidden') {
+  if (!s.claudeNotes && cat.notes.length) {
+    // Switched off while holding a note: drop it.
+    cat.notes = [];
+    if (cat.state === 'notify' || cat.state === 'run') setState('sit', secs(2, 4));
+  }
+  if (hiding(s) && !wasHiding && !['hidden', 'leave', 'notify', 'run'].includes(cat.state)) goHide();
+  if (!hiding(s) && wasHiding && (cat.state === 'hidden' || cat.state === 'leave')) {
     // Come back out and wander in from the edge.
     const spot = await spotNearYou();
     cat.area = spot.area;
@@ -575,7 +584,7 @@ desk.onSettings(applySettings);
   updateArea();
   cat.y = floorY();
   await applySettings(await desk.getSettings());
-  if (prefs.hideIdle) hide();
+  if (hiding()) hide();
   setInterval(() => {
     update();
     if (cat.state !== 'hidden') draw();
