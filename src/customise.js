@@ -99,9 +99,9 @@ function buildPickers() {
 
 function render(s) {
   prefs = s;
-  if (!s.twoPets) which = 0;
+  if (!s.secondPet) which = 0;
   // One tab per pet, only when there are two.
-  tabs.style.display = s.twoPets ? 'flex' : 'none';
+  tabs.style.display = s.secondPet ? 'flex' : 'none';
   tabs.replaceChildren(
     ...s.pets.map((p, i) => {
       const b = document.createElement('button');

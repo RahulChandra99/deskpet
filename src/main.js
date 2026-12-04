@@ -14,7 +14,7 @@ const petStates = ['sit', 'sit'];
 let tray;
 
 // ---------- features and settings, saved between launches ----------
-// Every feature gets a switch in the tray menu, on by default.
+// Every feature gets a switch in the tray menu, on by default (bar the second pet).
 // To add one: add a line here, then check settings.<key> wherever the feature runs.
 // `allow` runs before switching on and can refuse (e.g. mic permission).
 const FEATURES = [
@@ -22,7 +22,8 @@ const FEATURES = [
   { key: 'doomHealth', label: 'Doomscroll health', on: true },
   { key: 'roam', label: 'Wander anywhere', on: true },
   { key: 'chase', label: 'Chase the mouse', on: true },
-  { key: 'twoPets', label: 'Second pet', on: true },
+  // The one switch that starts off: you asked for one pet by default.
+  { key: 'secondPet', label: 'Bring a second pet', on: false },
   { key: 'allScreens', label: 'Walk across all screens', on: true },
   { key: 'sound', label: 'Sounds', on: true },
   { key: 'listen', label: 'Listen to mic', on: true, allow: () => micAllowed() },
@@ -77,7 +78,7 @@ function setSetting(key, value) {
   settings[key] = value;
   save();
   broadcast('settings', settings);
-  if (key === 'twoPets') value ? createPet(1) : closePet(1);
+  if (key === 'secondPet') value ? createPet(1) : closePet(1);
   if (key === 'doomHealth') value ? Doom.start(onDoomTick) : Doom.stop();
   if (tray) tray.setContextMenu(buildMenu());
 }
@@ -202,12 +203,12 @@ function buildMenu() {
   const [a, b] = settings.pets;
   const napping = petStates[0] === 'sleep';
   return Menu.buildFromTemplate([
-    { label: settings.twoPets ? `${a.petName} and ${b.petName}` : a.petName, enabled: false },
+    { label: settings.secondPet ? `${a.petName} and ${b.petName}` : a.petName, enabled: false },
     ...(settings.doomHealth ? [{ label: healthLabel(), enabled: false }] : []),
     { label: 'Customise...', click: openCustomise },
     { type: 'separator' },
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
-    { label: settings.twoPets ? 'Call them here' : `Call ${a.petName} here`, click: () => send('come') },
+    { label: settings.secondPet ? 'Call them here' : `Call ${a.petName} here`, click: () => send('come') },
     { type: 'separator' },
     ...FEATURES.map((f) => ({
       label: f.label,
@@ -321,7 +322,7 @@ ipcMain.on('state', (e, state) => {
 // Every so often, if both are idle, the second pet trots over to the first.
 const IDLE = ['sit', 'walk'];
 setInterval(() => {
-  if (!settings.twoPets || !wins[0] || !wins[1] || wins[0].isDestroyed() || wins[1].isDestroyed()) return;
+  if (!settings.secondPet || !wins[0] || !wins[1] || wins[0].isDestroyed() || wins[1].isDestroyed()) return;
   if (!wins[0].isVisible() || !wins[1].isVisible()) return;
   if (!IDLE.includes(petStates[0]) || !IDLE.includes(petStates[1]) || Math.random() > 0.35) return;
   const [x, y] = wins[0].getPosition();
@@ -408,7 +409,7 @@ app.whenReady().then(async () => {
   if (askMic) settings.listen = false; // paused in memory only, not saved
   createTray();
   createPet(0);
-  if (settings.twoPets) createPet(1);
+  if (settings.secondPet) createPet(1);
   startHookServer();
   if (settings.doomHealth) Doom.start(onDoomTick);
   if (askMic) setSetting('listen', await micAllowed());

@@ -1,6 +1,6 @@
 # DeskPet
 
-A pet that lives on your desktop. Two of them, actually: Mochi the puppy and Biscuit the cat, though either can be a cat, puppy, bunny or fox. They wander anywhere on your screens, nap, stretch, bat at things, chase your mouse pointer and now and then go and play with each other. Click one to pat it. Drag it somewhere and it stays there. It runs on macOS and Windows from one Electron codebase.
+A pet that lives on your desktop: Mochi the puppy by default, or a cat, bunny or fox. It wanders anywhere on your screens, naps, stretches, bats at things and chases your mouse pointer. Turn on Bring a second pet and Biscuit the cat joins, and now and then the two go and play together. Click one to pat it. Drag it somewhere and it stays there. It runs on macOS and Windows from one Electron codebase.
 
 ![Mochi and Biscuit looking sad while their health drops](docs/screenshot.png)
 
@@ -35,18 +35,17 @@ All the art is drawn in code in `src/art.js`, with canvas ellipses, curves and g
 
 ## Menu
 
-Every feature has its own switch in the menu, and they all start on:
+Every feature has its own switch in the menu, and these all start on:
 
 - Tell me when Claude is done
 - Doomscroll health
 - Wander anywhere (off keeps them walking along the bottom of the screen)
 - Chase the mouse
-- Second pet
 - Walk across all screens
 - Sounds
 - Listen to mic
 
-Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also shows your pets' health, and has Take a nap, Call them here, Open at login and Quit. Your choices are saved between launches.
+Bring a second pet starts off. Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also shows your pets' health, and has Take a nap, Call them here, Open at login and Quit. Your choices are saved between launches.
 
 Adding a feature means adding one line to `FEATURES` at the top of `src/main.js`, then checking `settings.<key>` wherever the feature runs.
 

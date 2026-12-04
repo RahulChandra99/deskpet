@@ -32,30 +32,30 @@ const SAFARI = new Set(['com.apple.Safari', 'com.apple.SafariTechnologyPreview']
 const FEED_APPS = new Set(['com.zhiliaoapp.musically', 'com.burbn.instagram']);
 
 const run = (cmd, args, timeout = 2500) =>
-  new Promise((resolve) => execFile(cmd, args, { timeout }, (err, out) => resolve(err ? null : out.trim())));
-
-const refused = new Set(); // browsers you said no to; don't keep asking
-const failures = new Map();
+  new Promise((resolve) =>
+    execFile(cmd, args, { timeout }, (err, out, errOut) => {
+      if (err && process.env.DESKPET_DEBUG) console.log(`[doom] ${cmd} failed: ${(errOut || err.message).trim()}`);
+      resolve(err ? null : out.trim());
+    })
+  );
 
 async function macCheck() {
   const asn = await run('lsappinfo', ['front']);
   if (!asn) return false;
   const info = await run('lsappinfo', ['info', '-only', 'bundleid', asn]);
   const id = /bundleID="([^"]+)"/.exec(info || '')?.[1];
+  if (process.env.DESKPET_DEBUG) console.log(`[doom] front app ${id || 'unknown'}`);
   if (!id) return false;
   if (FEED_APPS.has(id)) return true;
-  if (refused.has(id) || (!CHROMIUM.has(id) && !SAFARI.has(id))) return false;
+  if (!CHROMIUM.has(id) && !SAFARI.has(id)) return false;
   const tab = SAFARI.has(id) ? 'current tab' : 'active tab';
-  const url = await run('osascript', ['-e', `tell application id "${id}" to get URL of ${tab} of front window`]);
-  if (url === null) {
-    // Either no window, or you declined. A declined request fails instantly
-    // every time after, so only give up on browsers that keep failing.
-    failures.set(id, (failures.get(id) || 0) + 1);
-    if (failures.get(id) >= 5) refused.add(id);
-    return false;
-  }
-  failures.delete(id);
-  return isDoomUrl(url);
+  // The first time, macOS shows "DeskPet wants to control <browser>" and this
+  // waits for your answer, so the timeout is long. A short one used to time
+  // out while the prompt was still up, count that as a "no" and stop asking.
+  // If you do say no, later calls fail at once with error -1743, which is cheap.
+  const url = await run('osascript', ['-e', `tell application id "${id}" to get URL of ${tab} of front window`], 120000);
+  if (process.env.DESKPET_DEBUG) console.log(`[doom] ${id} -> ${url === null ? 'failed' : url}`);
+  return url !== null && isDoomUrl(url);
 }
 
 // ---------- Windows ----------
