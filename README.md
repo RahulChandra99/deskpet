@@ -1,10 +1,10 @@
 # DeskPet
 
-A small pixel pet that lives on your desktop: a cat by default, or a puppy, bunny or fox. It walks along the top of the Dock (or the Windows taskbar), sits, naps, and wanders off again. Click it to pet it. Drag it somewhere and let go and it drops back down. It runs on macOS and Windows from one Electron codebase.
+A pet that lives on your desktop. Two of them, actually: Mochi the puppy and Biscuit the cat, though either can be a cat, puppy, bunny or fox. They wander anywhere on your screens, nap, stretch, bat at things, chase your mouse pointer and now and then go and play with each other. Click one to pat it. Drag it somewhere and it stays there. It runs on macOS and Windows from one Electron codebase.
 
-![DeskPet napping above the Dock](docs/screenshot.png)
+![Mochi and Biscuit looking sad while their health drops](docs/screenshot.png)
 
-The idea came from a reel of a desktop cat that stops you doomscrolling. That part isn't built yet. Right now it's just the cat, with sound and hearing.
+The idea came from a reel of a desktop cat that stops you doomscrolling. Here it works like a Tamagotchi. Doomscrolling makes your pets ill, and staying off it brings them back.
 
 ## Run it
 
@@ -29,34 +29,52 @@ For Windows, run `npm run dist:win` on a Windows machine to get an installer. I 
 
 ## Make it yours
 
-Pick **Customise...** in the menu to change your pet. There are four animals (cat, puppy, bunny and fox), each with its own ears, tail, face and voice. A puppy barks, a bunny boops and a fox yips. Under that are seven coat colours, an accessory (bow, collar with a bell, or flower) in five colours, and a name. The name shows when you hover over your pet, at the top of the menu and in its messages. Changes show up on your desktop as you make them. The menu bar icon is your pet's face too.
+Pick **Customise...** in the menu. With two pets there's a tab for each. There are four animals (puppy, cat, bunny and fox), each with its own ears, tail, face and voice. A puppy barks, a cat meows, a bunny boops and a fox yips. You also get seven coat colours, an accessory (bow, collar with a bell, or flower) in five colours, and a name. Changes show up on your desktop as you make them, and the menu bar icon is your first pet's face.
 
-All the art lives in `src/sprites.js` as character grids. Each animal is just a head (ears and face) and two tail poses, and they share a body and legs. Eyes, blush and accessories get painted on top, so adding a new animal is mostly drawing one head.
+All the art is drawn in code in `src/art.js`, with canvas ellipses, curves and gradients and no image files. Each pose (walk, run, sit, play, sleep, lie, jump, stretch, held) is a set of positions for the body, head, legs and tail. The head draws its own ears, face and accessory, so a new animal is mostly a new head and tail.
 
 ## Menu
 
-Every feature has its own switch in that menu, and they all start on:
+Every feature has its own switch in the menu, and they all start on:
 
 - Tell me when Claude is done
+- Doomscroll health
+- Wander anywhere (off keeps them walking along the bottom of the screen)
+- Chase the mouse
+- Second pet
 - Walk across all screens
 - Sounds
 - Listen to mic
 
-Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also has Take a nap, Call cat here, Open at login and Quit. Your choices are saved between launches.
+Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also shows your pets' health, and has Take a nap, Call them here, Open at login and Quit. Your choices are saved between launches.
 
 Adding a feature means adding one line to `FEATURES` at the top of `src/main.js`, then checking `settings.<key>` wherever the feature runs.
 
+## Doomscroll health
+
+Every 5 seconds DeskPet checks which app is in front. If it's a browser, it asks the browser for the current tab's address. Instagram, TikTok, X, Reddit, Facebook, Threads and YouTube Shorts count as doomscrolling. Ordinary YouTube doesn't.
+
+While you're on one of those (and actually at the computer, so a tab left open doesn't count), health drops from full to empty in about 10 minutes. Off them, it climbs back over about 50 minutes. The pets come and sit next to your pointer looking sad, with a health bar over their heads and the odd "please stop..." and a whimper. Close the tab and they hop and give you a heart. Health also changes how they behave the rest of the time:
+
+- Above 70% they're happy, play a lot and the puppy wags with its tongue out
+- Under 40% their ears droop, they walk slower and sleep more
+- Under 15% they look poorly, with a green tinge and a sweat drop, and mostly lie down
+
+On a Mac, the first time it checks each browser, macOS asks whether DeskPet may control it. That's how it reads the tab address, and the address never leaves your computer. It works with Safari, Chrome, Arc, Brave, Edge, Vivaldi and Opera. Firefox can't be asked for its URL, so it isn't covered. On Windows it reads the front window's title instead, which is untested.
+
+`DESKPET_FAKE_DOOM=1 npm start` pretends you're always doomscrolling, for testing.
+
 ## Every monitor
 
-The cat walks across all your screens. At the edge of one it carries straight on to the next, and if that screen's floor is higher or lower (different sizes, or a Dock on only one) it hops up or drops down and keeps walking. It only turns around at the outer edges. On a Mac it also shows on every Space and over full-screen apps.
+The pets wander across all your screens, and on a Mac they show on every Space and over full-screen apps. With Wander anywhere off they stay on the bottom edge. At the edge of one screen they carry on to the next, and if that screen's floor is higher or lower they hop up or drop down.
 
 `DESKPET_FAKE_SCREENS=1 npm start` splits a single screen into two with different floors, so you can test this without a second monitor.
 
 ## Tells you when Claude Code is done
 
-When a Claude Code session finishes, or stops to ask for permission, the cat comes and tells you. If it's hidden it pops in from the edge of the screen your mouse is on, and if it's asleep it wakes up. Then it runs over to your pointer and sits there with a bubble that says "done!" (or "psst!" when Claude needs you) and the project name. It meows a few times if you ignore it. Click it and the Claude app comes forward, and the cat goes back to what it was doing.
+When a Claude Code session finishes, or stops to ask for permission, your first pet comes and tells you. If it's hidden it pops in from the edge of the screen your mouse is on, and if it's asleep it wakes up. Then it runs over to your pointer and sits there with a bubble that says "done!" (or "psst!" when Claude needs you) and the project name. It calls out a few times if you ignore it. Click it and the Claude app comes forward, and it goes back to what it was doing.
 
-Turn on **Hide until Claude needs me** in the tray menu and the cat stays out of sight the rest of the time.
+Turn on **Hide until Claude needs me** in the tray menu and the pets stay out of sight the rest of the time.
 
 It works through Claude Code hooks. The app listens on `127.0.0.1:47321` (this computer only), and two hooks in `~/.claude/settings.json` send it each event:
 
@@ -74,20 +92,18 @@ It works through Claude Code hooks. The app listens on `127.0.0.1:47321` (this c
 }
 ```
 
-On Windows without Git Bash, hooks run in PowerShell, so use `curl.exe -s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:47321/claude` instead. The `|| true` keeps the hook quiet when the cat isn't running.
+On Windows without Git Bash, hooks run in PowerShell, so use `curl.exe -s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:47321/claude` instead. The `|| true` keeps the hook quiet when DeskPet isn't running.
 
 ## Sound and hearing
 
-The cat meows, purrs when you pet it and gives a little "mrrp" when it wakes up. There are no sound files. Every noise is built live with Web Audio in `src/audio.js`, so a meow is a buzzy tone that rises and falls, pushed through filters that sweep like a mouth opening.
+The pets bark, meow, boop or yip, purr when you pat them, give a little "mrrp" when they wake up and whimper while you doomscroll. There are no sound files. Every noise is built live with Web Audio in `src/audio.js`, so a meow is a buzzy tone that rises and falls, pushed through filters that sweep like a mouth opening.
 
-It also listens to your mic level (not the words). Talk and it stops, turns toward your mouse pointer and opens its eyes wide. Talk near it while it's asleep and its ear flicks, and if you keep going it wakes up. A clap or a bang makes it jump. It keeps a running guess of how loud the room normally is, so a fan or the AC doesn't count as talking, and it ignores the mic while it's making noise itself. Audio never leaves your computer. While listening is on, the Mac shows the orange mic dot.
+They also listen to your mic level (not the words). Talk and they stop, turn toward your mouse pointer and open their eyes wide. Talk near a sleeping pet and its ear flicks, and if you keep going it wakes up. A clap or a bang makes them jump. They keep a running guess of how loud the room normally is, so a fan or the AC doesn't count as talking, and they ignore the mic while making noise themselves. Audio never leaves your computer. While listening is on, the Mac shows the orange mic dot.
 
 `DESKPET_DEBUG=1 npm start` prints mic levels to the terminal, which helps when tuning the thresholds at the top of the hearing section in `src/renderer.js`.
 
-To build an installer, run `npm run dist:mac` on a Mac or `npm run dist:win` on Windows.
-
 ## How it works
 
-The window is only 120x110 and the whole window moves as the cat walks. It's transparent, frameless and pinned above other windows. It ignores the mouse everywhere except over the cat's own pixels, so clicks on the empty corners go through to whatever's underneath. The cat is drawn from character grids in `src/sprites.js`, so there are no image files.
+Each pet has its own 150x170 window, and the whole window moves as the pet goes about. It's transparent, frameless and pinned above other windows. It ignores the mouse everywhere except over the pet's own pixels, so clicks on the empty corners go through to whatever's underneath. The pet's behaviour is a small state machine in `src/renderer.js` running 30 times a second. The two pets know nothing about each other. `src/main.js` notices when both are idle and sends the second one over to visit.
 
 Built with Claude Code. See `NOTES-AI.md` for what it got wrong.

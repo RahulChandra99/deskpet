@@ -3,11 +3,11 @@
   "items": [
     {
       "title": "DeskPet",
-      "summary": "A pixel pet (cat, puppy, bunny or fox) that roams your Mac or Windows desktop and tells you when Claude Code is done.",
+      "summary": "Two desktop pets that wander your Mac or Windows screens, get ill when you doomscroll and tell you when Claude Code is done.",
       "highlights": [
-        "Transparent always-on-top Electron window that only catches clicks on the pet's own pixels",
-        "Claude Code hooks bring the pet over when a session finishes or needs permission",
-        "Every sprite and sound is generated in code, with no image or audio files"
+        "Doomscroll health: browser tab checks drain the pets' health, and they visibly recover when you stop",
+        "All art drawn in code with canvas curves, with nine poses and moods for four animals",
+        "Claude Code hooks bring a pet over when a session finishes or needs permission"
       ],
       "tags": [
         "Electron",

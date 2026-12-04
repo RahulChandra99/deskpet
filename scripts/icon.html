@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script src="../src/art.js"></script>
+<script>
+  // Rounded square with a soft gradient, inset like macOS icons, and the puppy's face.
+  const ctx = document.getElementById('c').getContext('2d');
+  const g = ctx.createLinearGradient(0, 100, 0, 924);
+  g.addColorStop(0, '#dcebfb');
+  g.addColorStop(1, '#f6e7d2');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.roundRect(100, 100, 824, 824, 185);
+  ctx.fill();
+  Art.face(ctx, { species: 'puppy', coat: 'cream', x: 512, y: 540, s: 12, eyes: 'open' });
+  window.icon = ctx.canvas.toDataURL('image/png');
+</script>
+</body>
+</html>

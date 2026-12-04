@@ -1,0 +1,116 @@
+// Works out whether you're doomscrolling right now: a feed site in the front
+// browser tab. Nothing is recorded or sent anywhere; main.js only gets a
+// yes/no every few seconds.
+//
+// macOS: `lsappinfo` says which app is in front (no permission needed). If
+//   it's a browser, AppleScript asks it for the current tab's URL. macOS asks
+//   you once per browser whether DeskPet may do that.
+// Windows: a small PowerShell loop reports the front window's title, and the
+//   site is guessed from that. (Untested.)
+const { execFile, spawn } = require('child_process');
+
+const EVERY = 5; // seconds between checks
+
+const FEED_HOSTS = /(^|\.)(instagram\.com|tiktok\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|threads\.net)$/;
+function isDoomUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (FEED_HOSTS.test(u.hostname)) return true;
+  return /(^|\.)youtube\.com$/.test(u.hostname) && u.pathname.startsWith('/shorts');
+}
+
+const FEED_TITLES = /\b(Instagram|TikTok|Reddit|Facebook|Threads)\b|YouTube Shorts|#shorts|\/ X\b| on X\b/i;
+const isDoomTitle = (title) => FEED_TITLES.test(title || '');
+
+// Chromium browsers all answer the same AppleScript; Safari words it differently.
+const CHROMIUM = new Set([
+  'com.google.Chrome', 'com.google.Chrome.beta', 'com.google.Chrome.canary', 'company.thebrowser.Browser',
+  'com.brave.Browser', 'com.microsoft.edgemac', 'com.vivaldi.Vivaldi', 'com.operasoftware.Opera',
+]);
+const SAFARI = new Set(['com.apple.Safari', 'com.apple.SafariTechnologyPreview']);
+// Apps that are a feed all by themselves.
+const FEED_APPS = new Set(['com.zhiliaoapp.musically', 'com.burbn.instagram']);
+
+const run = (cmd, args, timeout = 2500) =>
+  new Promise((resolve) => execFile(cmd, args, { timeout }, (err, out) => resolve(err ? null : out.trim())));
+
+const refused = new Set(); // browsers you said no to; don't keep asking
+const failures = new Map();
+
+async function macCheck() {
+  const asn = await run('lsappinfo', ['front']);
+  if (!asn) return false;
+  const info = await run('lsappinfo', ['info', '-only', 'bundleid', asn]);
+  const id = /bundleID="([^"]+)"/.exec(info || '')?.[1];
+  if (!id) return false;
+  if (FEED_APPS.has(id)) return true;
+  if (refused.has(id) || (!CHROMIUM.has(id) && !SAFARI.has(id))) return false;
+  const tab = SAFARI.has(id) ? 'current tab' : 'active tab';
+  const url = await run('osascript', ['-e', `tell application id "${id}" to get URL of ${tab} of front window`]);
+  if (url === null) {
+    // Either no window, or you declined. A declined request fails instantly
+    // every time after, so only give up on browsers that keep failing.
+    failures.set(id, (failures.get(id) || 0) + 1);
+    if (failures.get(id) >= 5) refused.add(id);
+    return false;
+  }
+  failures.delete(id);
+  return isDoomUrl(url);
+}
+
+// ---------- Windows ----------
+let ps = null;
+let lastTitle = '';
+const PS_SCRIPT = `
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public class W {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+}
+"@
+while ($true) {
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][W]::GetWindowText([W]::GetForegroundWindow(), $sb, 512)
+  [Console]::Out.WriteLine($sb.ToString()); [Console]::Out.Flush()
+  Start-Sleep -Seconds ${EVERY}
+}`;
+
+function startWindowsWatcher() {
+  ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS_SCRIPT], { windowsHide: true });
+  let buf = '';
+  ps.stdout.on('data', (d) => {
+    buf += d.toString('utf8');
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    if (lines.length) lastTitle = lines[lines.length - 1];
+  });
+  ps.on('error', () => { ps = null; });
+}
+
+// ---------- start / stop ----------
+let timer = null;
+
+function start(onTick) {
+  if (timer) return;
+  if (process.platform === 'win32') startWindowsWatcher();
+  let busy = false;
+  timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    let doom = false;
+    if (process.env.DESKPET_FAKE_DOOM) doom = true; // for testing the health drain
+    else if (process.platform === 'darwin') doom = await macCheck();
+    else if (process.platform === 'win32') doom = isDoomTitle(lastTitle);
+    busy = false;
+    if (timer) onTick(doom, EVERY);
+  }, EVERY * 1000);
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  if (ps) { ps.kill(); ps = null; }
+}
+
+module.exports = { start, stop, isDoomUrl, isDoomTitle };

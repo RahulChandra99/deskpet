@@ -20,7 +20,8 @@
       "target": "dmg",
       "extendInfo": {
         "LSUIElement": true,
-        "NSMicrophoneUsageDescription": "DeskPet listens to how loud the room is so your pet can react when you talk. Audio never leaves your computer."
+        "NSMicrophoneUsageDescription": "DeskPet listens to how loud the room is so your pet can react when you talk. Audio never leaves your computer.",
+        "NSAppleEventsUsageDescription": "DeskPet asks your browser for the current tab's address to notice doomscrolling. The address stays on your computer."
       },
       "identity": null,
       "category": "public.app-category.entertainment"

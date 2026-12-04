@@ -22,6 +22,34 @@
     busyUntil = Math.max(busyUntil, performance.now() + seconds * 1000 + 300);
   }
 
+  // A sad little whine: a soft tone that slides down, with a wobble.
+  function whimper() {
+    if (muted) return;
+    const a = ac();
+    const t = a.currentTime;
+    const len = 0.7;
+    const osc = a.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(900, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + len);
+    const vib = a.createOscillator();
+    const vibAmt = a.createGain();
+    vib.frequency.value = 7;
+    vibAmt.gain.value = 18;
+    vib.connect(vibAmt).connect(osc.frequency);
+    const env = a.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(1, t + 0.08);
+    env.gain.linearRampToValueAtTime(0.6, t + len * 0.6);
+    env.gain.linearRampToValueAtTime(0, t + len);
+    osc.connect(env).connect(out(0.12));
+    osc.start(t);
+    vib.start(t);
+    osc.stop(t + len);
+    vib.stop(t + len);
+    markBusy(len);
+  }
+
   // A meow is a buzzy tone that rises then falls, pushed through two
   // band-pass filters that sweep like a mouth opening ("mee-ow").
   function meow() {
@@ -278,6 +306,7 @@
     meow,
     mrrp,
     purr,
+    whimper,
     mic,
     setMuted: (m) => { muted = m; },
   };

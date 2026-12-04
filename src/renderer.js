@@ -1,50 +1,80 @@
-// The cat's brain and drawing. Runs at 30 ticks a second.
-// The window is just big enough for the cat plus a speech bubble, and the whole
-// window moves around the screen as the cat walks.
-const S = window.Sprites;
+// A pet's brain and drawing. Runs at 30 ticks a second.
+// Each pet has its own small transparent window, and the whole window moves
+// around the screen as the pet goes about its day. ?pet=0 is your main pet
+// (it carries Claude news and draws the menu bar icon), ?pet=1 the second.
 const canvas = document.getElementById('cat');
-const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const query = new URLSearchParams(location.search);
+const PET = Number(query.get('pet') || 0);
+const DEBUG = query.has('debug');
+const A = window.CatAudio;
 
 const FPS = 30;
-const PX = 4; // screen pixels per sprite pixel
-const SPR_W = S.WIDTH * PX;
-const SX = Math.round((canvas.width - SPR_W) / 2);
-// Top of the sprite. Animals have different heights (bunny ears), so draw() sets it per frame.
-let SY = canvas.height - 15 * PX;
-// Colours for the chosen coat and accessory; applySettings() swaps it.
-let pal = S.palette();
-const word = () => (S.SPECIES[prefs.species] || S.SPECIES.cat).word;
-const speak = () => A.speak(prefs.species);
-const WALK_SPEED = 1.5;
-const GRAVITY = 1.2;
-const RUN_SPEED = 6;
+const W = 150;
+const H = 170;
+const GROUND = H - 8; // where the feet touch, in window coordinates
+const DPR = window.devicePixelRatio || 1;
+canvas.width = W * DPR;
+canvas.height = H * DPR;
+canvas.style.width = `${W}px`;
+canvas.style.height = `${H}px`;
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+ctx.scale(DPR, DPR);
 
-const cat = {
-  x: 0, y: 0, w: 0, h: 0,
+const WALK_SPEED = 1.6;
+const RUN_SPEED = 6;
+const GRAVITY = 1.2;
+
+const pet = {
+  x: 0, y: 0, // window's top-left on screen
   dir: 1,
   state: 'sit',
   timer: 2 * FPS,
   tick: 0,
   vy: 0,
+  landY: 0,
   area: null,
-  bubble: null, // { kind: 'meow' | 'heart' | 'alert', ttl }
+  tx: 0, ty: 0, // where it's walking to
+  bubble: null, // { kind: 'meow' | 'heart' | 'alert' | 'text', text, ttl, max }
   listen: 0, // ticks left of looking at you because you spoke
   twitch: 0, // ticks left of an ear flick while asleep
-  voice: 0, // how long you've been talking at a sleeping cat
+  voice: 0, // how long you've been talking at a sleeping pet
   startleCool: 0,
+  notes: [], // Claude news waiting for you, e.g. [{ kind: 'done', project: 'deskpet' }]
+  onArrive: null, // what to do when a run ends
+  head: { x: W / 2, top: 40 }, // filled in by draw(), for bubbles
 };
-const A = window.CatAudio;
-const DEBUG = new URLSearchParams(location.search).has('debug');
+
+let prefs = { pets: [{ petName: 'Mochi', species: 'puppy', coat: 'cream', accessory: 'none', accent: 'red' }], roam: true, chase: true, doomHealth: true, allScreens: true, claudeNotes: true, hideIdle: false };
+let health = { health: 100, scrolling: false };
+const me = () => prefs.pets[PET] || prefs.pets[0];
+const speak = () => A.speak(me().species);
+const word = () => (Art.SPECIES[me().species] || Art.SPECIES.puppy).word;
+const roam = () => prefs.roam;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const secs = (a, b) => Math.round(rand(a, b) * FPS);
-const floorY = () => cat.area.y + cat.area.height - cat.h;
 
 function setState(state, timer = 0) {
-  cat.state = state;
-  cat.timer = timer;
+  pet.state = state;
+  pet.timer = timer;
   desk.reportState(state);
 }
+
+function say(kind, seconds = 1.5, text = '') {
+  pet.bubble = { kind, text, ttl: Math.round(seconds * FPS), max: Math.round(seconds * FPS) };
+}
+
+// ---------- health and mood ----------
+// Health comes from main.js, which watches for doomscrolling.
+function mood() {
+  if (!prefs.doomHealth) return 'happy';
+  const h = health.health;
+  if (h >= 70) return 'happy';
+  if (h >= 40) return 'ok';
+  if (h >= 15) return 'sad';
+  return 'sick';
+}
+const pace = () => ({ happy: 1, ok: 0.9, sad: 0.7, sick: 0.5 })[mood()];
 
 // ---------- screens ----------
 // Every monitor's usable area (minus the Dock, menu bar or taskbar), from the main process.
@@ -53,7 +83,6 @@ async function loadDisplays() {
   displays = await desk.displays();
 }
 
-// Distance from a point to a rectangle, 0 if it's inside.
 function distTo(a, x, y) {
   const dx = Math.max(a.x - x, 0, x - (a.x + a.width));
   const dy = Math.max(a.y - y, 0, y - (a.y + a.height));
@@ -70,194 +99,335 @@ function nearest(list, x, y) {
   return best;
 }
 
-// Another screen that carries on at column x, if there is one.
-function screenAcross(x) {
-  if (!prefs.allScreens) return null;
-  const beside = displays.filter((a) => a !== cat.area && x >= a.x && x < a.x + a.width);
-  return nearest(beside, x, cat.y + cat.h);
+const floorY = (a = pet.area) => a.y + a.height - H;
+const feet = () => ({ x: pet.x + W / 2, y: pet.y + GROUND });
+
+// Keep the window's pet part on a screen.
+function clampInto(a, x, y) {
+  return {
+    x: Math.max(a.x - W / 2 + 30, Math.min(a.x + a.width - W / 2 - 30, x)),
+    y: Math.max(a.y, Math.min(floorY(a), y)),
+  };
 }
 
-// Work out which screen the cat is on. If that screen's floor is higher or
-// lower than where the cat is standing, it hops up or drops down to it.
+// Work out which screen the pet is on. Walking along the bottom, if that
+// screen's floor is higher or lower, it hops up or drops down to it.
 function updateArea() {
-  // Pick by column first: the screen the cat's middle is above. Straight-line
-  // distance got this wrong when the next screen's floor was higher, because
-  // the cat was then below that screen's bottom edge.
-  const cx = cat.x + cat.w / 2;
-  const feet = cat.y + cat.h;
-  const above = displays.filter((a) => cx >= a.x && cx < a.x + a.width);
-  cat.area = nearest(above.length ? above : displays, cx, feet);
-  const grounded = cat.state !== 'held' && cat.state !== 'fall';
-  if (!grounded || Math.abs(cat.y - floorY()) <= 1) return;
-  cat.keepWalking = cat.state === 'walk';
-  if (cat.y > floorY()) {
+  // Pick by column first: the screen the pet is above. Straight-line distance
+  // got this wrong when the next screen's floor was higher.
+  const f = feet();
+  const above = displays.filter((a) => f.x >= a.x && f.x < a.x + a.width);
+  pet.area = nearest(above.length ? above : displays, f.x, f.y);
+  if (roam()) return;
+  const grounded = !['held', 'fall', 'hidden', 'leave'].includes(pet.state);
+  if (!grounded || Math.abs(pet.y - floorY()) <= 1) return;
+  pet.keepWalking = pet.state === 'walk' || pet.state === 'run';
+  if (pet.y > floorY()) {
     // Jump just high enough to clear the step, plus a little.
-    const rise = cat.y - floorY() + 12;
-    cat.vy = -Math.sqrt(2 * GRAVITY * rise);
-  } else cat.vy = 0;
+    const rise = pet.y - floorY() + 12;
+    pet.vy = -Math.sqrt(2 * GRAVITY * rise);
+  } else pet.vy = 0;
+  pet.resume = pet.state;
   setState('fall');
 }
 
-function say(kind, seconds = 1.5) {
-  cat.bubble = { kind, ttl: Math.round(seconds * FPS), max: Math.round(seconds * FPS) };
+// Somewhere to wander to: this screen mostly, now and then another one.
+function pickTarget() {
+  let a = pet.area;
+  if (prefs.allScreens && displays.length > 1 && Math.random() < 0.2) a = displays[Math.floor(Math.random() * displays.length)];
+  const x = rand(a.x - W / 2 + 40, a.x + a.width - W / 2 - 40);
+  pet.tx = x;
+  pet.ty = roam() ? rand(a.y, floorY(a)) : floorY(a);
+}
+
+// Step toward (tx, ty). Returns true on arrival. Along the bottom the pet only
+// moves sideways; updateArea() handles steps between screens.
+function stepToward(speed) {
+  const dx = pet.tx - pet.x;
+  const dy = roam() ? pet.ty - pet.y : 0;
+  const d = Math.hypot(dx, dy);
+  if (Math.abs(dx) > 2) pet.dir = dx < 0 ? -1 : 1;
+  if (d <= speed) {
+    pet.x = pet.tx;
+    if (roam()) pet.y = pet.ty;
+    return true;
+  }
+  pet.x += (dx / d) * speed;
+  pet.y += (dy / d) * speed;
+  return false;
+}
+
+function hop(power = 9) {
+  pet.landY = roam() ? pet.y : floorY();
+  pet.vy = -power;
+  pet.keepWalking = false;
+  setState('fall');
+}
+
+// ---------- what to do next ----------
+function chooseNext() {
+  const m = mood();
+  const r = Math.random();
+  if (m === 'sick') {
+    if (r < 0.65) setState('lie', secs(12, 25));
+    else { pickTarget(); setState('walk', secs(4, 8)); }
+    return;
+  }
+  const table = [
+    ['walk', 45],
+    ['sleep', m === 'sad' ? 25 : 10],
+    ['play', m === 'happy' ? 12 : m === 'ok' ? 6 : 0],
+    ['jump', m === 'happy' ? 6 : 0],
+    ['stretch', 5],
+    ['chase', prefs.chase && m !== 'sad' ? 12 : 0],
+  ];
+  let pick = Math.random() * table.reduce((s, [, w]) => s + w, 0);
+  const [next] = table.find(([, w]) => (pick -= w) < 0) || table[0];
+  if (next === 'walk') { pickTarget(); setState('walk', secs(6, 14)); }
+  if (next === 'sleep') setState('sleep', secs(15, 30));
+  if (next === 'play') setState('play', secs(2, 4));
+  if (next === 'jump') hop();
+  if (next === 'stretch') setState('stretch', secs(1.4, 2));
+  if (next === 'chase') { pet.chaseReady = false; setState('chase', secs(4, 7)); }
 }
 
 // ---------- behaviour ----------
+let cursorAsk = false;
 
 function update() {
-  cat.tick++;
-  if (cat.state === 'hidden') return;
-  if (cat.bubble && --cat.bubble.ttl <= 0) cat.bubble = null;
-  // While leaving, the cat walks off the edge on purpose, so don't re-pick its screen.
-  if (cat.state !== 'leave') updateArea();
+  pet.tick++;
+  if (pet.state === 'hidden') return;
+  if (pet.bubble && --pet.bubble.ttl <= 0) pet.bubble = null;
+  // While leaving, the pet walks off the edge on purpose, so don't re-pick its screen.
+  if (pet.state !== 'leave') updateArea();
   hearing();
 
-  switch (cat.state) {
-    case 'walk': {
-      cat.x += WALK_SPEED * cat.dir;
-      // The window has a transparent margin of SX on each side, so measure
-      // from the cat's body. At a screen edge it turns around, unless another
-      // monitor carries on from there, in which case it walks straight across.
-      const left = cat.area.x;
-      const right = cat.area.x + cat.area.width;
-      if (cat.dir < 0 && cat.x + SX <= left && !screenAcross(left - 1)) {
-        cat.x = left - SX;
-        cat.dir = 1;
-      }
-      if (cat.dir > 0 && cat.x + cat.w - SX >= right && !screenAcross(right)) {
-        cat.x = right - cat.w + SX;
-        cat.dir = -1;
-      }
-      if (--cat.timer <= 0) setState('sit', secs(3, 7));
+  switch (pet.state) {
+    case 'walk':
+      if (stepToward(WALK_SPEED * pace()) || --pet.timer <= 0) setState('sit', secs(3, 7));
       break;
-    }
     case 'sit':
-      if (--cat.timer <= 0) {
-        if (Math.random() < 0.25) setState('sleep', secs(15, 30));
-        else {
-          cat.dir = Math.random() < 0.5 ? -1 : 1;
-          setState('walk', secs(4, 10));
-        }
-      }
+      if (--pet.timer <= 0) chooseNext();
       break;
     case 'sleep':
-      if (--cat.timer <= 0) setState('sit', secs(2, 4));
-      break;
-    case 'fall':
-      cat.vy += GRAVITY;
-      cat.y += cat.vy;
-      // Only land on the way down, so a hop up to a higher screen can rise past the floor first.
-      if (cat.vy >= 0 && cat.y >= floorY()) {
-        cat.y = floorY();
-        cat.vy = 0;
-        if (cat.keepWalking) setState('walk', secs(3, 6));
+      if (--pet.timer <= 0) {
+        // Waking up comes with a big stretch.
+        if (Math.random() < 0.6) setState('stretch', secs(1.4, 2));
         else setState('sit', secs(2, 4));
-        cat.keepWalking = false;
       }
       break;
-    case 'held':
+    case 'lie':
+    case 'stretch':
+      if (--pet.timer <= 0) setState('sit', secs(2, 4));
       break;
-    case 'run': {
-      // Dash over to where you are, then sit and hold up the note.
-      const dx = cat.runTo - cat.x;
-      cat.dir = dx < 0 ? -1 : 1;
-      if (Math.abs(dx) <= RUN_SPEED) {
-        cat.x = cat.runTo;
-        arrived();
-      } else cat.x += RUN_SPEED * cat.dir;
+    case 'play':
+      if (pet.timer % 25 === 0 && Math.random() < 0.3) A.mrrp(1.2);
+      if (--pet.timer <= 0) setState('sit', secs(2, 4));
+      break;
+    case 'fall': {
+      pet.vy += GRAVITY;
+      pet.y += pet.vy;
+      const land = roam() ? pet.landY : floorY();
+      // Only land on the way down, so a hop up to a higher screen can rise past the floor first.
+      if (pet.vy >= 0 && pet.y >= land) {
+        pet.y = land;
+        pet.vy = 0;
+        if (pet.keepWalking && pet.resume === 'run') setState('run');
+        else if (pet.keepWalking) setState('walk', secs(3, 6));
+        else setState('sit', secs(2, 4));
+        pet.keepWalking = false;
+      }
       break;
     }
+    case 'held':
+      break;
+    case 'run':
+      // Dash somewhere (to you, to the other pet), then do whatever comes next.
+      if (stepToward(RUN_SPEED)) {
+        const next = pet.onArrive;
+        pet.onArrive = null;
+        if (next) next();
+        else setState('sit', secs(2, 4));
+      }
+      break;
+    case 'chase':
+      chaseCursor();
+      break;
     case 'notify':
       // Remind you now and then, but give up nagging after a few tries.
-      if (--cat.timer <= 0 && cat.nags < 3) {
-        cat.nags++;
-        cat.timer = 25 * FPS;
+      if (--pet.timer <= 0 && pet.nags < 3) {
+        pet.nags++;
+        pet.timer = 25 * FPS;
         speak();
       }
       break;
+    case 'watch':
+      // Sitting by you, sadly, while you doomscroll.
+      if (pet.tick % 30 === 0) faceCursor();
+      if (--pet.timer <= 0) {
+        pet.timer = secs(8, 14);
+        A.whimper();
+        say('text', 2.5, mood() === 'sick' ? 'i feel sick...' : mood() === 'sad' ? 'please stop...' : 'not again...');
+      }
+      break;
     case 'leave':
-      cat.x += RUN_SPEED * cat.dir;
-      if ((cat.dir < 0 && cat.x + cat.w - SX < cat.exitX) || (cat.dir > 0 && cat.x + SX > cat.exitX)) hide();
+      pet.x += RUN_SPEED * pet.dir;
+      if ((pet.dir < 0 && pet.x + W / 2 + 40 < pet.exitX) || (pet.dir > 0 && pet.x + W / 2 - 40 > pet.exitX)) hide();
       break;
   }
 
-  desk.move(cat.x, cat.y);
+  desk.move(pet.x, pet.y);
 }
 
-// ---------- Claude Code notes ----------
-// cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'deskpet' }].
-cat.notes = [];
-let prefs = { hideIdle: false, claudeNotes: true, allScreens: true, species: 'cat', coat: 'cream', accessory: 'none', accent: 'red', petName: 'Mochi' };
-// Hiding only makes sense while the cat has Claude news to come out for.
+// Run after the mouse pointer and pounce when it gets there.
+function chaseCursor() {
+  if (pet.tick % 3 === 0 && !cursorAsk) {
+    cursorAsk = true;
+    desk.cursor().then((p) => {
+      cursorAsk = false;
+      pet.chaseReady = true;
+      // Stop with the pet's nose at the pointer.
+      const side = p.x < pet.x + W / 2 ? 1 : -1;
+      pet.tx = p.x - W / 2 + side * 34;
+      pet.ty = roam() ? Math.min(floorY(), Math.max(pet.area.y, p.y - GROUND + 30)) : floorY();
+    });
+  }
+  const got = stepToward(RUN_SPEED * 0.8 * pace());
+  if (got && pet.chaseReady) {
+    say('heart', 1.2);
+    A.mrrp(1.3);
+    hop(8);
+    return;
+  }
+  if (--pet.timer <= 0) setState('sit', secs(2, 4));
+}
+
+// ---------- hiding and coming out ----------
+// Hiding only makes sense while there's Claude news to come out for.
 const hiding = (p = prefs) => p.hideIdle && p.claudeNotes;
 
 function hide() {
   setState('hidden');
-  cat.bubble = null;
+  pet.bubble = null;
   setHover(false);
   desk.setVisible(false);
 }
 
-// Walk off whichever edge of this screen is closer.
+// Walk off whichever side of this screen is closer.
 function goHide() {
-  const left = cat.area.x;
-  const right = cat.area.x + cat.area.width;
-  const cx = cat.x + cat.w / 2;
-  cat.dir = cx - left < right - cx ? -1 : 1;
-  cat.exitX = cat.dir < 0 ? left : right;
+  const left = pet.area.x;
+  const right = pet.area.x + pet.area.width;
+  const cx = pet.x + W / 2;
+  pet.dir = cx - left < right - cx ? -1 : 1;
+  pet.exitX = pet.dir < 0 ? left : right;
   setState('leave');
 }
 
-// Pick the screen the mouse is on, and a spot on its floor under the mouse.
+// A spot near the mouse pointer: beside it when wandering anywhere, or on the
+// floor under it. The two pets take opposite sides.
 async function spotNearYou() {
   const p = await desk.cursor();
   const above = displays.filter((a) => p.x >= a.x && p.x < a.x + a.width);
   const area = nearest(above.length ? above : displays, p.x, p.y);
-  const lo = area.x - SX + 20;
-  const hi = area.x + area.width - cat.w + SX - 20;
-  return { area, p, x: Math.max(lo, Math.min(hi, p.x - cat.w / 2)) };
+  const side = PET === 0 ? -1 : 1;
+  const want = roam() ? { x: p.x - W / 2 + side * 80, y: p.y - GROUND + 50 } : { x: p.x - W / 2 + side * 60, y: floorY(area) };
+  return { area, p, ...clampInto(area, want.x, want.y) };
 }
 
+// Pop in from the edge of the screen you're on, nearest side first.
+function popIn(spot) {
+  const fromLeft = spot.p.x - spot.area.x < spot.area.x + spot.area.width - spot.p.x;
+  pet.area = spot.area;
+  pet.x = fromLeft ? spot.area.x - W : spot.area.x + spot.area.width;
+  pet.y = spot.y;
+  pet.vy = 0;
+  desk.move(pet.x, pet.y);
+  desk.setVisible(true);
+}
+
+async function runToYou(then) {
+  const spot = await spotNearYou();
+  if (pet.state === 'hidden' || pet.state === 'leave' || spot.area !== pet.area) popIn(spot);
+  pet.tx = spot.x;
+  pet.ty = spot.y;
+  pet.onArrive = then;
+  setState('run');
+}
+
+// ---------- Claude Code notes (pet 0 only) ----------
 async function claudeNote(note) {
   if (!prefs.claudeNotes) return;
-  const same = cat.notes.find((n) => n.kind === note.kind && n.project === note.project);
-  if (!same) cat.notes.push(note);
-  if (cat.state === 'held') return; // you're already holding it
-  if (cat.state === 'notify') { A.mrrp(); return; }
-
-  const spot = await spotNearYou();
-  if (cat.state === 'hidden' || cat.state === 'leave' || spot.area !== cat.area) {
-    // Pop in from the edge of the screen you're on, nearest side first.
-    const fromLeft = spot.p.x - spot.area.x < spot.area.x + spot.area.width - spot.p.x;
-    cat.area = spot.area;
-    cat.x = fromLeft ? spot.area.x - cat.w + SX : spot.area.x + spot.area.width - SX;
-    cat.y = floorY();
-    cat.vy = 0;
-    desk.move(cat.x, cat.y);
-    desk.setVisible(true);
-  } else if (cat.state === 'sleep') {
-    say('alert', 0.6);
-  }
-  cat.runTo = spot.x;
-  setState('run');
+  const same = pet.notes.find((n) => n.kind === note.kind && n.project === note.project);
+  if (!same) pet.notes.push(note);
+  if (pet.state === 'held') return; // you're already holding it
+  if (pet.state === 'notify') { A.mrrp(); return; }
+  if (pet.state === 'sleep') say('alert', 0.6);
+  runToYou(arrived);
 }
 
 function arrived() {
   // Came back out because hiding was switched off, not for a note.
-  if (!cat.notes.length) { setState('sit', secs(2, 4)); return; }
-  cat.nags = 0;
+  if (!pet.notes.length) { setState('sit', secs(2, 4)); return; }
+  pet.nags = 0;
   setState('notify', 25 * FPS);
-  if (cat.notes.some((n) => n.kind === 'needs')) { A.mrrp(); setTimeout(speak, 250); }
+  if (pet.notes.some((n) => n.kind === 'needs')) { A.mrrp(); setTimeout(speak, 250); }
   else { speak(); setTimeout(speak, 700); }
 }
 
-// You clicked the cat while it was holding a note.
+// You clicked the pet while it was holding a note.
 function acknowledge() {
-  cat.notes = [];
+  pet.notes = [];
   desk.focusClaude();
   say('heart', 1);
   if (hiding()) setTimeout(goHide, 600);
   else setState('sit', secs(2, 4));
+}
+
+// ---------- doomscrolling ----------
+function onHealth(h) {
+  const was = health.scrolling;
+  health = h;
+  if (!prefs.doomHealth) return;
+  const busy = ['hidden', 'leave', 'notify', 'held'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
+  if (h.scrolling && !was && !busy) {
+    // Come and sit by you looking sad.
+    say('alert', 0.8);
+    runToYou(() => {
+      faceCursor();
+      A.whimper();
+      setState('watch', secs(3, 5));
+    });
+  }
+  if (!h.scrolling && was && (pet.state === 'watch' || pet.state === 'run')) {
+    // You stopped. Happy hop.
+    pet.onArrive = null;
+    say('heart', 1.5);
+    speak();
+    hop(8);
+  }
+}
+
+// ---------- two pets ----------
+function playdate(at) {
+  if (!['sit', 'walk'].includes(pet.state)) return;
+  const side = pet.x < at.x ? -1 : 1;
+  pet.tx = at.x + side * 75;
+  pet.ty = roam() ? at.y : floorY();
+  pet.onArrive = () => {
+    pet.dir = side < 0 ? 1 : -1; // face your friend
+    say('heart', 1.4);
+    desk.greet();
+    setState('play', secs(2, 3));
+  };
+  setState('run');
+}
+
+function greet(from) {
+  if (!['sit', 'walk', 'play'].includes(pet.state)) return;
+  pet.dir = from.x > pet.x ? 1 : -1;
+  say('heart', 1.4);
+  speak();
+  hop(7);
 }
 
 // ---------- hearing ----------
@@ -272,223 +442,254 @@ const LOUD_ABS = -22;
 let heard = 0;
 
 function hearing() {
-  if (cat.startleCool > 0) cat.startleCool--;
-  if (cat.listen > 0) cat.listen--;
-  if (cat.twitch > 0) cat.twitch--;
+  if (pet.startleCool > 0) pet.startleCool--;
+  if (pet.listen > 0) pet.listen--;
+  if (pet.twitch > 0) pet.twitch--;
   const rel = A.mic.read();
-  if (DEBUG && cat.tick % 15 === 0) console.log(`mic ${A.mic.db.toFixed(1)} dB, room ${(A.mic.ambient ?? 0).toFixed(1)}, +${rel.toFixed(1)}, ${cat.state}${cat.listen ? ' listening' : ''} x=${Math.round(cat.x)} y=${Math.round(cat.y)} dir=${cat.dir}`);
+  if (DEBUG && pet.tick % 15 === 0) console.log(`mic ${A.mic.db.toFixed(1)} dB, room ${(A.mic.ambient ?? 0).toFixed(1)}, +${rel.toFixed(1)}, ${pet.state}${pet.listen ? ' listening' : ''} x=${Math.round(pet.x)} y=${Math.round(pet.y)} health=${Math.round(health.health)}`);
   // Only react while it's idling. Running to you or holding a note comes first.
-  if (cat.state !== 'sit' && cat.state !== 'walk' && cat.state !== 'sleep') return;
+  if (!['sit', 'walk', 'sleep'].includes(pet.state)) return;
 
-  if (rel > LOUD_DB && A.mic.db > LOUD_ABS && cat.startleCool === 0) {
+  if (rel > LOUD_DB && A.mic.db > LOUD_ABS && pet.startleCool === 0) {
     startle();
     return;
   }
   heard = rel >= VOICE_DB ? heard + 1 : 0;
   if (heard < VOICE_TICKS) {
-    cat.voice = Math.max(0, cat.voice - 1);
+    pet.voice = Math.max(0, pet.voice - 1);
     return;
   }
-  if (cat.state === 'sleep') {
-    // Talking near a sleeping cat makes its ear flick, and keeping it up wakes it.
-    cat.voice++;
-    if (cat.twitch === 0 && Math.random() < 0.1) cat.twitch = 8;
-    if (cat.voice > 2 * FPS) { cat.voice = 0; wake(); }
+  if (pet.state === 'sleep') {
+    // Talking near a sleeping pet makes its ear flick, and keeping it up wakes it.
+    pet.voice++;
+    if (pet.twitch === 0 && Math.random() < 0.1) pet.twitch = 8;
+    if (pet.voice > 2 * FPS) { pet.voice = 0; wake(); }
     return;
   }
-  if (cat.listen === 0) faceCursor();
-  cat.listen = Math.round(1.5 * FPS);
+  if (pet.listen === 0) faceCursor();
+  pet.listen = Math.round(1.5 * FPS);
   // Stop and look at you, and don't wander off mid-sentence.
-  if (cat.state === 'walk') setState('sit', secs(2, 3));
-  else if (cat.state === 'sit') cat.timer = Math.max(cat.timer, FPS);
+  if (pet.state === 'walk') setState('sit', secs(2, 3));
+  else if (pet.state === 'sit') pet.timer = Math.max(pet.timer, FPS);
 }
 
 function startle() {
-  cat.startleCool = 3 * FPS;
-  cat.listen = 0;
-  cat.vy = -12;
+  pet.startleCool = 3 * FPS;
+  pet.listen = 0;
   say('alert', 1);
   A.mrrp(1.4);
-  setState('fall');
+  hop(12);
 }
 
 function wake() {
   say('alert', 1);
   A.mrrp();
-  setState('sit', secs(2, 4));
+  setState('stretch', secs(1.2, 1.6));
 }
 
-// The cat can't see you, so it looks toward the mouse pointer instead.
+// The pet can't see you, so it looks toward the mouse pointer instead.
 async function faceCursor() {
   const p = await desk.cursor();
-  cat.dir = p.x < cat.x + cat.w / 2 ? -1 : 1;
+  pet.dir = p.x < pet.x + W / 2 ? -1 : 1;
 }
 
-function pet() {
-  if (cat.state === 'notify' || cat.state === 'run') { acknowledge(); return; }
-  if (cat.state === 'sleep') { wake(); return; }
+function patted() {
+  if (pet.state === 'notify' || (pet.state === 'run' && pet.notes.length)) { acknowledge(); return; }
+  if (pet.state === 'sleep' || pet.state === 'lie') { wake(); return; }
+  if (pet.state === 'watch') { say('text', 2, 'close it?'); A.whimper(); return; }
   if (Math.random() < 0.5) { say('heart', 1.6); A.purr(1.6); }
   else { say('meow'); speak(); }
-  if (cat.state === 'walk') setState('sit', secs(2, 4));
+  if (['walk', 'chase', 'play'].includes(pet.state)) setState('sit', secs(2, 4));
 }
 
 // ---------- drawing ----------
+const POSES = {
+  walk: 'walk', run: 'run', chase: 'run', leave: 'run',
+  sit: 'sit', notify: 'sit', watch: 'sit', play: 'play',
+  sleep: 'sleep', lie: 'lie', fall: 'jump', stretch: 'stretch', held: 'held',
+};
 
-const frameCache = new Map();
-function frame(opts) {
-  opts = { ...opts, species: prefs.species, accessory: prefs.accessory };
-  const key = JSON.stringify(opts);
-  if (!frameCache.has(key)) frameCache.set(key, S.build(opts));
-  return frameCache.get(key);
+function drawPet() {
+  const look = me();
+  let eyes;
+  const t = pet.tick;
+  if (pet.state === 'notify' || pet.listen > 0) eyes = 'wide';
+  else if (['sit', 'walk', 'watch'].includes(pet.state) && mood() !== 'sick' && t % 120 < 4) eyes = 'shut';
+  else if (pet.state === 'play' || pet.state === 'chase') eyes = mood() === 'happy' ? 'wide' : undefined;
+  const r = Art.draw(ctx, {
+    x: W / 2,
+    y: GROUND,
+    dir: pet.dir,
+    t,
+    pose: POSES[pet.state] || 'stand',
+    mood: mood(),
+    eyes,
+    twitch: pet.twitch > 0 && t % 4 < 2,
+    mouth: pet.bubble && pet.bubble.kind === 'meow' ? 'open' : undefined,
+    ...look,
+  });
+  pet.head = { x: r.headX, top: r.top };
 }
 
-function currentFrame() {
-  const t = cat.tick;
-  switch (cat.state) {
-    case 'walk':
-      return frame({
-        legs: Math.floor(t / 6) % 2 ? 'stepA' : 'stepB',
-        tail: Math.floor(t / 12) % 2 ? 'up' : 'swish',
-        eyes: 'open',
-      });
-    case 'sit':
-      return frame({
-        legs: 'loaf',
-        tail: Math.floor(t / 20) % 2 ? 'up' : 'swish',
-        eyes: cat.listen > 0 ? 'wide' : t % 110 < 4 ? 'shut' : 'open',
-      });
-    case 'sleep':
-      return frame({ legs: 'loaf', tail: 'up', eyes: 'shut', ears: cat.twitch > 0 && t % 4 < 2 ? 'twitch' : 'up' });
-    case 'held':
-      return frame({ legs: 'stepA', tail: 'swish', eyes: 'open' });
-    case 'run':
-    case 'leave':
-      return frame({ legs: Math.floor(t / 3) % 2 ? 'stepA' : 'stepB', tail: 'swish', eyes: 'open' });
-    case 'notify':
-      return frame({ legs: 'loaf', tail: Math.floor(t / 8) % 2 ? 'up' : 'swish', eyes: t % 90 < 4 ? 'shut' : 'wide' });
-    default:
-      return frame({ legs: 'stepB', tail: 'up', eyes: 'open' });
-  }
+const FONT = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+function roundBox(x, y, w, h, fill) {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = '#4a3428';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 7);
+  ctx.fill();
+  ctx.stroke();
 }
 
-function drawPixels(rows, x0, y0, scale, flip) {
-  const w = rows[0].length;
-  for (let r = 0; r < rows.length; r++) {
-    for (let c = 0; c < w; c++) {
-      const ch = rows[r][c];
-      if (ch === '.') continue;
-      ctx.fillStyle = pal[ch];
-      const col = flip ? w - 1 - c : c;
-      ctx.fillRect(x0 + col * scale, y0 + r * scale, scale, scale);
-    }
-  }
+// The health bar: shows while you hover, while you're doomscrolling, and
+// whenever health is low.
+function showBar() {
+  return prefs.doomHealth && (hovering || health.scrolling || health.health < 40 || pet.state === 'watch');
 }
 
-// Middle of the cat's head in canvas coordinates (head is on the right of the sprite).
-function headX() {
-  const headCol = S.HEAD_X + 7;
-  return cat.dir > 0 ? SX + headCol * PX : SX + (S.WIDTH - 1 - headCol) * PX;
+function drawHealth(top) {
+  const h = Math.max(0, Math.min(100, health.health));
+  const bw = 54;
+  const x = Math.round(pet.head.x - bw / 2 + 6);
+  const y = top - 12;
+  const color = h > 60 ? '#5cc46e' : h > 30 ? '#f2b33d' : '#e5554f';
+  ctx.fillStyle = 'rgba(255,250,240,0.95)';
+  ctx.strokeStyle = '#4a3428';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(x, y, bw, 8, 4);
+  ctx.fill();
+  ctx.stroke();
+  const pulse = health.scrolling && Math.floor(pet.tick / 8) % 2 ? 0.55 : 1;
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x + 1.5, y + 1.5, Math.max(0, (bw - 3) * (h / 100)), 5, 2.5);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // A little heart on the left.
+  ctx.fillStyle = '#e5554f';
+  ctx.beginPath();
+  const hx = x - 9;
+  const hy = y + 3;
+  ctx.moveTo(hx, hy + 5);
+  ctx.bezierCurveTo(hx - 6, hy + 1, hx - 4, hy - 4, hx, hy - 1);
+  ctx.bezierCurveTo(hx + 4, hy - 4, hx + 6, hy + 1, hx, hy + 5);
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  return y;
 }
 
 // Two-line bubble: "done!" or "psst!" on top, the project underneath.
-function drawNote() {
-  const done = !cat.notes.some((n) => n.kind === 'needs');
+function drawNote(bottom) {
+  const done = !pet.notes.some((n) => n.kind === 'needs');
   const top = done ? 'done!' : 'psst!';
-  let bottom = cat.notes.length ? cat.notes[0].project : '';
-  if (cat.notes.length > 1) bottom = `${cat.notes.length} chats`;
-  if (bottom.length > 16) bottom = bottom.slice(0, 15) + '.';
-  ctx.font = 'bold 11px monospace';
-  const bw = Math.max(ctx.measureText(top).width, ctx.measureText(bottom).width) + 12;
-  const bx = Math.max(2, Math.min(canvas.width - bw - 2, headX() - bw / 2));
-  const bob = Math.floor(cat.tick / 15) % 2;
-  const by = SY - 40 + bob;
-  ctx.fillStyle = done ? '#fffaf0' : '#fff1c9';
-  ctx.strokeStyle = pal.o;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, bw, 34, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = pal.o;
-  ctx.fillText(top, bx + 6, by + 14);
-  ctx.font = '10px monospace';
-  ctx.fillText(bottom, bx + 6, by + 27);
+  let sub = pet.notes.length ? pet.notes[0].project : '';
+  if (pet.notes.length > 1) sub = `${pet.notes.length} chats`;
+  if (sub.length > 16) sub = sub.slice(0, 15) + '.';
+  ctx.font = FONT;
+  const bw = Math.max(ctx.measureText(top).width, ctx.measureText(sub).width) + 14;
+  const bx = Math.max(2, Math.min(W - bw - 2, pet.head.x - bw / 2));
+  const by = bottom - 38 + (Math.floor(pet.tick / 15) % 2);
+  roundBox(bx, by, bw, 34, done ? '#fffaf0' : '#fff1c9');
+  ctx.fillStyle = '#4a3428';
+  ctx.fillText(top, bx + 7, by + 15);
+  ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(sub, bx + 7, by + 28);
 }
 
-function drawBubble() {
-  if (cat.state === 'notify' || (cat.state === 'run' && cat.notes.length)) { drawNote(); return; }
-  const hx = headX();
-  if (cat.state === 'sleep') {
-    ctx.fillStyle = pal.o;
-    ctx.font = 'bold 12px monospace';
-    const phase = (cat.tick % 60) / 60;
+function drawHeart(cx, cy, r) {
+  ctx.fillStyle = '#f2667f';
+  ctx.strokeStyle = '#4a3428';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + r);
+  ctx.bezierCurveTo(cx - r * 1.6, cy, cx - r, cy - r * 1.2, cx, cy - r * 0.35);
+  ctx.bezierCurveTo(cx + r, cy - r * 1.2, cx + r * 1.6, cy, cx, cy + r);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawBubble(bottom) {
+  if (pet.state === 'notify' || (pet.state === 'run' && pet.notes.length)) { drawNote(bottom); return; }
+  const hx = pet.head.x;
+  if (pet.state === 'sleep') {
+    ctx.fillStyle = '#4a3428';
+    const phase = (pet.tick % 60) / 60;
     ctx.globalAlpha = 1 - phase * 0.6;
-    ctx.fillText('z', hx + 6, SY - 2 - phase * 10);
-    ctx.font = 'bold 16px monospace';
-    ctx.fillText('Z', hx + 14, SY - 14 - phase * 10);
+    ctx.font = '700 12px -apple-system, sans-serif';
+    ctx.fillText('z', hx + 14 * pet.dir, bottom + 10 - phase * 10);
+    ctx.font = '700 16px -apple-system, sans-serif';
+    ctx.fillText('Z', hx + 24 * pet.dir, bottom - 2 - phase * 10);
     ctx.globalAlpha = 1;
     return;
   }
-  if (cat.listen > 0 && !cat.bubble) {
-    // Little sound waves by the cat's ear.
-    ctx.strokeStyle = pal.o;
+  if (pet.listen > 0 && !pet.bubble) {
+    // Little sound waves by the ear.
+    ctx.strokeStyle = '#4a3428';
     ctx.lineWidth = 2;
-    const side = cat.dir > 0 ? 1 : -1;
-    const ex = hx + side * 20;
-    const ey = SY + 8;
+    const ex = hx + pet.dir * 26;
+    const ey = bottom + 26;
     for (let i = 0; i < 3; i++) {
-      if ((cat.tick >> 2) % 3 < i) continue;
+      if ((pet.tick >> 2) % 3 < i) continue;
       ctx.beginPath();
       const r = 5 + i * 5;
-      if (side > 0) ctx.arc(ex, ey, r, -0.6, 0.6);
+      if (pet.dir > 0) ctx.arc(ex, ey, r, -0.6, 0.6);
       else ctx.arc(ex, ey, r, Math.PI - 0.6, Math.PI + 0.6);
       ctx.stroke();
     }
     return;
   }
-  if (!cat.bubble) return;
-  const rise = Math.min(8, (cat.bubble.max - cat.bubble.ttl) * 0.3);
-  if (cat.bubble.kind === 'heart') {
-    drawPixels(S.HEART, hx - 10, SY - 22 - rise, 3, false);
+  if (!pet.bubble) return;
+  const rise = Math.min(8, (pet.bubble.max - pet.bubble.ttl) * 0.3);
+  if (pet.bubble.kind === 'heart') {
+    drawHeart(hx, bottom - 10 - rise, 7);
     return;
   }
-  const text = cat.bubble.kind === 'meow' ? word() : '!';
-  ctx.font = 'bold 12px monospace';
-  const tw = ctx.measureText(text).width;
-  const bw = tw + 12;
-  const bx = Math.max(2, Math.min(canvas.width - bw - 2, hx - bw / 2));
-  const by = SY - 26;
-  ctx.fillStyle = '#fffaf0';
-  ctx.strokeStyle = pal.o;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, bw, 20, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = pal.o;
-  ctx.fillText(text, bx + 6, by + 14);
+  const text = pet.bubble.kind === 'meow' ? word() : pet.bubble.kind === 'text' ? pet.bubble.text : '!';
+  ctx.font = FONT;
+  const bw = ctx.measureText(text).width + 14;
+  const bx = Math.max(2, Math.min(W - bw - 2, hx - bw / 2));
+  const by = bottom - 26;
+  roundBox(bx, by, bw, 21, '#fffaf0');
+  ctx.fillStyle = '#4a3428';
+  ctx.fillText(text, bx + 7, by + 15);
 }
 
 function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  // Slow breathing while asleep.
-  const breathe = cat.state === 'sleep' && Math.floor(cat.tick / 30) % 2 ? 1 : 0;
-  const rows = currentFrame();
-  SY = canvas.height - rows.length * PX;
-  drawPixels(rows, SX, SY + breathe, PX, cat.dir < 0);
-  drawBubble();
+  ctx.clearRect(0, 0, W, H);
+  drawPet();
+  let bottom = pet.head.top;
+  if (showBar()) bottom = drawHealth(bottom) - 2;
+  drawBubble(bottom);
 }
 
-// ---------- mouse: hover, click to pet, drag to carry ----------
+// The menu bar icon: the main pet's face, 18pt at 2x.
+function sendTrayIcon() {
+  if (PET !== 0) return;
+  const look = me();
+  const sp = Art.SPECIES[look.species];
+  const c = document.createElement('canvas');
+  c.width = c.height = 36;
+  const g = c.getContext('2d');
+  const tall = 18 - sp.earTop + 2;
+  const s = Math.min(34 / 52, 34 / tall);
+  Art.face(g, { ...look, x: 18, y: 18 - ((sp.earTop + 18) / 2) * s, s, eyes: 'open' });
+  desk.trayIcon(c.toDataURL('image/png').split(',')[1]);
+}
 
-// The window ignores the mouse everywhere except over the cat's own pixels,
+// ---------- mouse: hover, click to pat, drag to carry ----------
+// The window ignores the mouse everywhere except over the pet's own pixels,
 // so clicks on the transparent parts land on whatever is underneath.
 let hovering = false;
 let drag = null;
 
 function opaqueAt(x, y) {
-  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
-  return ctx.getImageData(x, y, 1, 1).data[3] > 0;
+  if (x < 0 || y < 0 || x >= W || y >= H) return false;
+  return ctx.getImageData(Math.floor(x * DPR), Math.floor(y * DPR), 1, 1).data[3] > 0;
 }
 
 function setHover(on) {
@@ -504,51 +705,59 @@ document.addEventListener('mouseleave', () => { if (!drag) setHover(false); });
 
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
-  drag = { sx: e.screenX, sy: e.screenY, offX: e.screenX - cat.x, offY: e.screenY - cat.y, moved: false };
+  drag = { sx: e.screenX, sy: e.screenY, offX: e.screenX - pet.x, offY: e.screenY - pet.y, moved: false };
 });
 
 canvas.addEventListener('pointermove', (e) => {
   if (!drag) return;
   if (!drag.moved && Math.hypot(e.screenX - drag.sx, e.screenY - drag.sy) > 4) {
     drag.moved = true;
+    pet.onArrive = null;
     setState('held');
   }
   if (drag.moved) {
-    cat.x = e.screenX - drag.offX;
-    cat.y = e.screenY - drag.offY;
+    pet.x = e.screenX - drag.offX;
+    pet.y = e.screenY - drag.offY;
   }
 });
 
-canvas.addEventListener('pointerup', async () => {
+canvas.addEventListener('pointerup', () => {
   if (!drag) return;
   const moved = drag.moved;
   drag = null;
-  if (!moved) { pet(); return; }
-  cat.vy = 0;
-  cat.keepWalking = false;
-  setState('sit', secs(2, 4));
+  if (!moved) { patted(); return; }
+  pet.vy = 0;
+  pet.keepWalking = false;
   updateArea();
+  if (roam()) {
+    // Set down right where you let go.
+    Object.assign(pet, clampInto(pet.area, pet.x, pet.y));
+    setState('sit', secs(2, 4));
+  } else setState('fall');
 });
 
-// ---------- tray menu commands ----------
+// ---------- commands from the tray menu and the other pet ----------
+desk.onClaude((note) => { if (PET === 0) claudeNote(note); });
+desk.onHealth(onHealth);
 
-desk.onClaude(claudeNote);
-
-desk.onCommand(async (cmd) => {
-  if (cat.state === 'hidden' && cmd !== 'come') return;
+desk.onCommand(async (cmd, arg) => {
+  if (cmd === 'screens-changed') { await loadDisplays(); updateArea(); return; }
+  if (pet.state === 'hidden' && cmd !== 'come') return;
   if (cmd === 'nap') setState('sleep', secs(60, 120));
   if (cmd === 'wake') wake();
-  if (cmd === 'screens-changed') { await loadDisplays(); updateArea(); }
+  if (cmd === 'playdate') playdate(arg);
+  if (cmd === 'greet') greet(arg);
   if (cmd === 'come') {
-    // Drop the cat from just above the mouse pointer.
+    // Drop in from just above the mouse pointer.
     const p = await desk.cursor();
-    if (cat.state === 'hidden') desk.setVisible(true);
-    cat.x = p.x - cat.w / 2;
-    cat.y = p.y - cat.h;
-    cat.vy = 0;
-    cat.keepWalking = false;
-    setState('fall');
+    if (pet.state === 'hidden') desk.setVisible(true);
+    pet.x = p.x - W / 2 + (PET === 0 ? -40 : 40);
+    pet.y = p.y - GROUND - 40;
     updateArea();
+    pet.landY = Math.min(floorY(), pet.y + 70);
+    pet.vy = 0;
+    pet.keepWalking = false;
+    setState('fall');
     say('meow');
     speak();
   }
@@ -556,47 +765,44 @@ desk.onCommand(async (cmd) => {
 
 async function applySettings(s) {
   const wasHiding = hiding();
+  const wasRoaming = prefs.roam;
   prefs = s;
-  pal = S.palette(s.coat, s.accent);
-  frameCache.clear();
-  canvas.title = s.petName; // shows the name when you hover over the pet
-  if (!s.claudeNotes && cat.notes.length) {
+  canvas.title = me().petName; // shows the name when you hover over the pet
+  sendTrayIcon();
+  if (!s.claudeNotes && pet.notes.length) {
     // Switched off while holding a note: drop it.
-    cat.notes = [];
-    if (cat.state === 'notify' || cat.state === 'run') setState('sit', secs(2, 4));
+    pet.notes = [];
+    if (pet.state === 'notify' || pet.state === 'run') setState('sit', secs(2, 4));
   }
-  if (hiding(s) && !wasHiding && !['hidden', 'leave', 'notify', 'run'].includes(cat.state)) goHide();
-  if (!hiding(s) && wasHiding && (cat.state === 'hidden' || cat.state === 'leave')) {
-    // Come back out and wander in from the edge.
-    const spot = await spotNearYou();
-    cat.area = spot.area;
-    cat.x = spot.area.x - cat.w + SX;
-    cat.y = floorY();
-    desk.move(cat.x, cat.y);
-    desk.setVisible(true);
-    cat.runTo = spot.x;
-    setState('run');
+  if (!s.doomHealth && pet.state === 'watch') setState('sit', secs(2, 4));
+  // Wandering switched off: drop back down to the bottom.
+  if (wasRoaming && !s.roam && !['hidden', 'leave', 'held'].includes(pet.state)) {
+    pet.vy = 0;
+    setState('fall');
   }
+  if (hiding(s) && !wasHiding && !['hidden', 'leave', 'notify', 'run'].includes(pet.state)) goHide();
+  if (!hiding(s) && wasHiding && (pet.state === 'hidden' || pet.state === 'leave')) runToYou(null);
   A.setMuted(!s.sound);
-  if (s.listen) {
-    const ok = await A.mic.start();
-    if (!ok) desk.micFailed();
-  } else A.mic.stop();
+  // Don't wait for the mic: getUserMedia can sit on a permission prompt for
+  // ages, and waiting here once kept the pets frozen until it was answered.
+  if (s.listen) A.mic.start().then((ok) => { if (!ok) desk.micFailed(); });
+  else A.mic.stop();
 }
 desk.onSettings(applySettings);
 
 // ---------- start ----------
-
 (async () => {
   const pos = await desk.position();
-  Object.assign(cat, pos);
+  pet.x = pos.x;
+  pet.y = pos.y;
   await loadDisplays();
   updateArea();
-  cat.y = floorY();
+  pet.y = floorY();
+  health = await desk.getHealth();
   await applySettings(await desk.getSettings());
   if (hiding()) hide();
   setInterval(() => {
     update();
-    if (cat.state !== 'hidden') draw();
+    if (pet.state !== 'hidden') draw();
   }, 1000 / FPS);
 })();

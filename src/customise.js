@@ -1,36 +1,33 @@
-// The Customise window. Every change is saved straight away and the pet on
-// your desktop updates live, so there's no Save button, only Done.
-const S = window.Sprites;
+// The Customise window. Every change is saved straight away and the pets on
+// your desktop update live, so there's no Save button, only Done.
 let prefs = null;
+let which = 0; // which pet you're editing
+const look = () => prefs.pets[which];
 
-function draw(canvas, rows, px, palette, flip = false) {
+// A canvas sized for the screen's pixel density, so the drawing stays sharp.
+function sharp(canvas, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const w = rows[0].length;
-  const x0 = Math.round((canvas.width - w * px) / 2);
-  const y0 = canvas.height - rows.length * px;
-  rows.forEach((r, y) =>
-    [...r].forEach((ch, x) => {
-      if (ch === '.') return;
-      ctx.fillStyle = palette[ch];
-      ctx.fillRect(x0 + (flip ? w - 1 - x : x) * px, y0 + y * px, px, px);
-    })
-  );
+  ctx.scale(dpr, dpr);
+  return ctx;
 }
 
-// ---------- big preview: walks in place, then sits and blinks ----------
+// ---------- big preview: walks, sits, plays, naps ----------
 const preview = document.getElementById('preview');
+const pctx = sharp(preview, 200, 128);
 let tick = 0;
 setInterval(() => {
   if (!prefs) return;
   tick++;
-  const phase = tick % 180; // 6 seconds at 30fps
-  const look = { species: prefs.species, accessory: prefs.accessory };
-  const opts =
-    phase < 100
-      ? { legs: Math.floor(tick / 6) % 2 ? 'stepA' : 'stepB', tail: Math.floor(tick / 12) % 2 ? 'up' : 'swish' }
-      : { legs: 'loaf', tail: Math.floor(tick / 20) % 2 ? 'up' : 'swish', eyes: phase % 60 < 4 ? 'shut' : 'open' };
-  draw(preview, S.build({ ...look, ...opts }), 6, S.palette(prefs.coat, prefs.accent));
+  const phase = tick % 360; // 12 seconds at 30fps
+  const pose = phase < 110 ? 'walk' : phase < 200 ? 'sit' : phase < 260 ? 'play' : phase < 330 ? 'sleep' : 'stretch';
+  const eyes = pose === 'sit' && phase % 70 < 4 ? 'shut' : undefined;
+  pctx.clearRect(0, 0, 200, 128);
+  Art.draw(pctx, { ...look(), x: 100, y: 118, s: 1.25, t: tick, pose, eyes });
 }, 1000 / 30);
 
 // ---------- pickers ----------
@@ -38,62 +35,63 @@ function pressed(container, value) {
   for (const el of container.children) el.setAttribute('aria-pressed', String(el.dataset.value === value));
 }
 
+const tabs = document.getElementById('tabs');
 const speciesRow = document.getElementById('species');
 const coatsRow = document.getElementById('coats');
 const accessoriesRow = document.getElementById('accessories');
 const accentsRow = document.getElementById('accents');
 const nameInput = document.getElementById('name');
+const set = (key, value) => desk.set(which, key, value);
 
 function buildPickers() {
   speciesRow.replaceChildren(
-    ...Object.entries(S.SPECIES).map(([key, sp]) => {
+    ...Object.entries(Art.SPECIES).map(([key, sp]) => {
       const b = document.createElement('button');
       b.className = 'tile';
       b.dataset.value = key;
       const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 48;
+      sharp(c, 64, 56);
       b.append(c, sp.label);
       // Switching animal also switches to that animal's usual coat; you can change it after.
       b.onclick = () => {
-        desk.set('species', key);
-        desk.set('coat', sp.coat);
+        set('species', key);
+        set('coat', sp.coat);
       };
       return b;
     })
   );
 
   coatsRow.replaceChildren(
-    ...Object.entries(S.COATS).map(([key, c]) => {
+    ...Object.entries(Art.COATS).map(([key, c]) => {
       const b = document.createElement('button');
       b.className = 'swatch';
       b.dataset.value = key;
       b.title = c.label;
       b.style.background = c.b;
-      b.onclick = () => desk.set('coat', key);
+      b.onclick = () => set('coat', key);
       return b;
     })
   );
 
   accessoriesRow.replaceChildren(
-    ...Object.entries(S.ACCESSORIES).map(([key, a]) => {
+    ...Object.entries(Art.ACCESSORIES).map(([key, a]) => {
       const b = document.createElement('button');
       b.className = 'chip';
       b.dataset.value = key;
       b.textContent = a.label;
-      b.onclick = () => desk.set('accessory', key);
+      b.onclick = () => set('accessory', key);
       return b;
     })
   );
 
   accentsRow.replaceChildren(
-    ...Object.entries(S.ACCENTS).map(([key, hex]) => {
+    ...Object.entries(Art.ACCENTS).map(([key, hex]) => {
       const b = document.createElement('button');
       b.className = 'swatch';
       b.dataset.value = key;
       b.title = key[0].toUpperCase() + key.slice(1);
       b.style.background = hex;
-      b.onclick = () => desk.set('accent', key);
+      b.onclick = () => set('accent', key);
       return b;
     })
   );
@@ -101,27 +99,47 @@ function buildPickers() {
 
 function render(s) {
   prefs = s;
-  document.title = `Customise ${s.petName}`;
+  if (!s.twoPets) which = 0;
+  // One tab per pet, only when there are two.
+  tabs.style.display = s.twoPets ? 'flex' : 'none';
+  tabs.replaceChildren(
+    ...s.pets.map((p, i) => {
+      const b = document.createElement('button');
+      b.textContent = p.petName;
+      b.setAttribute('aria-pressed', String(i === which));
+      b.onclick = () => {
+        which = i;
+        nameInput.value = look().petName;
+        render(prefs);
+      };
+      return b;
+    })
+  );
+  const l = look();
+  document.title = `Customise ${l.petName}`;
   // Each animal tile shows that animal in your current coat and accessory.
   for (const tile of speciesRow.children) {
-    const sp = S.SPECIES[tile.dataset.value];
-    const coat = tile.dataset.value === s.species ? s.coat : sp.coat;
-    draw(tile.querySelector('canvas'), S.build({ species: tile.dataset.value, legs: 'loaf' }), 2, S.palette(coat, s.accent));
+    const key = tile.dataset.value;
+    const ctx = tile.querySelector('canvas').getContext('2d');
+    ctx.clearRect(0, 0, 64, 56);
+    const coat = key === l.species ? l.coat : Art.SPECIES[key].coat;
+    const s = key === 'bunny' ? 0.5 : 0.62; // bunny ears are tall
+    Art.draw(ctx, { ...l, species: key, coat, x: 34, y: 54, s, pose: 'sit', noShadow: true });
   }
-  pressed(speciesRow, s.species);
-  pressed(coatsRow, s.coat);
-  pressed(accessoriesRow, s.accessory);
-  pressed(accentsRow, s.accent);
-  accentsRow.style.display = s.accessory === 'none' ? 'none' : 'flex';
-  if (document.activeElement !== nameInput) nameInput.value = s.petName;
+  pressed(speciesRow, l.species);
+  pressed(coatsRow, l.coat);
+  pressed(accessoriesRow, l.accessory);
+  pressed(accentsRow, l.accent);
+  accentsRow.style.display = l.accessory === 'none' ? 'none' : 'flex';
+  if (document.activeElement !== nameInput) nameInput.value = l.petName;
 }
 
 // Save the name as you type, but only once it isn't empty.
 nameInput.addEventListener('input', () => {
   const v = nameInput.value.trim();
-  if (v) desk.set('petName', v);
+  if (v) set('petName', v);
 });
-nameInput.addEventListener('blur', () => { nameInput.value = prefs.petName; });
+nameInput.addEventListener('blur', () => { nameInput.value = look().petName; });
 document.getElementById('done').onclick = () => desk.close();
 
 buildPickers();
