@@ -313,6 +313,7 @@ function update() {
 
   desk.move(pet.x, pet.y);
   if (prefs.eyes && pet.tick % 4 === 0) watchPointer();
+  if (pet.tick % FPS === 0) keepWatching();
   if (pet.tick % (5 * FPS) === 0) checkIdle();
 }
 
@@ -330,6 +331,7 @@ function onInput(kind, data) {
     return;
   }
   if (!DESK_FROM.includes(pet.state)) return;
+  if (prefs.doomHealth && health.scrolling) return; // scrolling a feed isn't work
   if (pet.state === 'sleep') { say('alert', 0.6); A.mrrp(); }
   if (pet.state !== 'desk') {
     pet.desk.lit = [];
@@ -554,22 +556,35 @@ function acknowledge() {
 }
 
 // ---------- doomscrolling ----------
+// States the pet drops to come and watch you doomscroll. Anything else
+// (holding a Claude note, being carried, on a break) finishes first, and
+// keepWatching() picks it up once it's free.
+const WATCH_FROM = ['sit', 'walk', 'play', 'stretch', 'chase', 'desk', 'dream', 'sleep', 'lie'];
+
+function comeWatch() {
+  // Come and sit by you looking sad. In the middle of a focus session, it's cross too.
+  if (focus.phase === 'focus') say('text', 2, 'focus!');
+  else say('alert', 0.8);
+  runToYou(() => {
+    faceCursor();
+    A.whimper();
+    pet.watched = 0;
+    setState('watch', secs(3, 5));
+  });
+}
+
+// Checked once a second: still on a feed and the pet's free? Over it comes.
+// Reacting only when scrolling started missed it whenever the pet was busy at
+// that moment, and scrolling a feed then looked like "using the mouse".
+function keepWatching() {
+  if (prefs.doomHealth && health.scrolling && WATCH_FROM.includes(pet.state)) comeWatch();
+}
+
 function onHealth(h) {
   const was = health.scrolling;
   health = h;
   if (!prefs.doomHealth) return;
-  const busy = ['hidden', 'leave', 'notify', 'held', 'break', 'swat'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
-  if (h.scrolling && !was && !busy) {
-    // Come and sit by you looking sad. In the middle of a focus session, it's cross too.
-    if (focus.phase === 'focus') say('text', 2, 'focus!');
-    else say('alert', 0.8);
-    runToYou(() => {
-      faceCursor();
-      A.whimper();
-      pet.watched = 0;
-      setState('watch', secs(3, 5));
-    });
-  }
+  if (h.scrolling && !was) keepWatching();
   if (h.swatted) return; // swat() does its own celebrating
   if (!h.scrolling && was && (pet.state === 'watch' || pet.state === 'run')) {
     // You stopped. Happy hop.
