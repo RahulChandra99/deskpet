@@ -17,23 +17,29 @@
     bunny: { label: 'Bunny', word: 'boop', coat: 'white', earTop: -50, tail: 0, tailW: 0 },
     fox: { label: 'Fox', word: 'yip!', coat: 'ginger', earTop: -34, tail: 1.05, tailW: 11 },
   };
-  // b main coat, s shade, d dark (ears, floppy ears), l light (muzzle, belly)
+  // b main coat, s shade, d dark (ears, floppy ears), l light (muzzle, belly).
+  // pattern adds markings on top: tuxedo (white muzzle, chest, socks),
+  // points (dark face, ears, legs and tail), tabby (stripes), patches (p1/p2 blotches).
   const COATS = {
     cream: { label: 'Cream', b: '#f6dcae', s: '#e3bd85', d: '#b98450', l: '#fff7ea' },
     ginger: { label: 'Ginger', b: '#f4a259', s: '#dd8236', d: '#8a4a1f', l: '#fff3e3' },
+    tabby: { label: 'Ginger tabby', b: '#f2a65e', s: '#dd8840', d: '#b4612a', l: '#fff3e3', pattern: 'tabby' },
     brown: { label: 'Brown', b: '#b8835a', s: '#986742', d: '#5c3a24', l: '#f0dcc6' },
     grey: { label: 'Grey', b: '#c9ceda', s: '#a8aebd', d: '#6f7484', l: '#f4f5f9' },
+    silver: { label: 'Silver tabby', b: '#d6d9df', s: '#b9bdc6', d: '#6e7380', l: '#f6f7f9', pattern: 'tabby' },
     white: { label: 'White', b: '#fdfcf8', s: '#e6e2d8', d: '#d4c8b8', l: '#ffffff' },
     black: { label: 'Black', b: '#47444f', s: '#34323b', d: '#232128', l: '#77737f', eye: '#f2d16b' },
+    tuxedo: { label: 'Tuxedo', b: '#3f3c46', s: '#2f2d35', d: '#1f1d24', l: '#fbf8f2', eye: '#9fd36a', pattern: 'tuxedo' },
+    points: { label: 'Siamese', b: '#f5ead6', s: '#e4d3b4', d: '#5b4334', l: '#fffaf0', eye: '#5aa6e8', pattern: 'points' },
+    calico: { label: 'Calico', b: '#fdfaf3', s: '#e9e1d2', d: '#cfc2ad', l: '#ffffff', p1: '#ee9a4d', p2: '#4a4550', pattern: 'patches' },
+    tortie: { label: 'Tortoiseshell', b: '#4b3a33', s: '#3a2c27', d: '#2a1f1b', l: '#7a5a48', p1: '#d9823d', p2: '#a35a2a', eye: '#e8c35a', pattern: 'patches' },
     pink: { label: 'Pink', b: '#f9cbdc', s: '#eca8c3', d: '#cf7fa1', l: '#fff2f7' },
   };
   const ACCENTS = { red: '#e2445c', blue: '#4a7bd9', green: '#3fae6a', purple: '#9b5de5', yellow: '#f2c230' };
-  const ACCESSORIES = {
-    none: { label: 'None' },
-    bow: { label: 'Bow' },
-    collar: { label: 'Collar' },
-    flower: { label: 'Flower' },
-  };
+  // Three slots, one thing each: something on the head, on the face, round the neck.
+  const HATS = { none: { label: 'None' }, bow: { label: 'Bow' }, flower: { label: 'Flower' }, beanie: { label: 'Beanie' }, party: { label: 'Party hat' }, crown: { label: 'Crown' } };
+  const FACES = { none: { label: 'None' }, glasses: { label: 'Glasses' }, shades: { label: 'Shades' } };
+  const NECKS = { none: { label: 'None' }, collar: { label: 'Collar' }, scarf: { label: 'Scarf' }, bandana: { label: 'Bandana' } };
   const PINK = '#f6a9b8';
   const GOLD = '#f4c542';
 
@@ -168,6 +174,17 @@
         R.shadow = 0;
         break;
       }
+      case 'desk': {
+        // Facing you, sitting behind its keyboard. The arms are added in
+        // drawDesk(), because where the paws go depends on what you're typing.
+        const breathe = Math.sin(t * 0.08) * 0.6;
+        R.body = { x: 0, y: -28, rx: 18, ry: 20 + breathe, rot: 0 };
+        R.head = { x: 0, y: -57 - breathe, rot: Math.sin(t * 0.03) * 0.04 };
+        R.tail = { x: -12, y: -12, mode: 'side' };
+        R.desk = true;
+        R.shadow = 34;
+        break;
+      }
       default: // stand
         leg(-21, hip, -21, 0, true);
         leg(7, hip, 7, 0, true);
@@ -198,10 +215,11 @@
       curl: [[-16, -2], [-12, 8], [6, 6]],
       wrap: [[-10, 14], [20, 16], [38, 12]],
       hang: [[-4, 10], [2, 18], [-4, 27]],
+      side: [[-12, 4], [-26, -4 + sw * 0.4], [-22 + sw * 0.5, -24]],
     }[tl.mode] || [[-14, 2], [-20, -18], [-12, -26]];
     const scaleFor = tl.mode === 'wrap' || tl.mode === 'curl' ? Math.max(k, 0.8) : k;
     const P = pts.map(([px, py]) => [x + px * scaleFor, y + py * scaleFor]);
-    limb(ctx, c.b, sp.tailW, () => {
+    limb(ctx, c.pattern === 'points' ? c.d : c.b, sp.tailW, () => {
       ctx.moveTo(x, y);
       ctx.bezierCurveTo(P[0][0], P[0][1], P[1][0], P[1][1], P[2][0], P[2][1]);
     });
@@ -233,7 +251,7 @@
           ctx.lineTo(B2[0], B2[1]);
           ctx.closePath();
         };
-        blob(ctx, c.b, () => path(1));
+        blob(ctx, c.pattern === 'points' ? c.d : c.b, () => path(1));
         if (fox) {
           // Dark tips.
           ctx.save();
@@ -256,7 +274,7 @@
         ctx.save();
         ctx.translate(6 * side, -14);
         ctx.rotate(side * (0.12 + flop));
-        blob(ctx, c.b, () => oval(ctx, 0, -17, 6.5, 17));
+        blob(ctx, c.pattern === 'points' ? c.d : c.b, () => oval(ctx, 0, -17, 6.5, 17));
         blob(ctx, PINK, () => oval(ctx, 0, -17, 3.2, 12), 0);
         ctx.restore();
       }
@@ -274,7 +292,7 @@
     }
   }
 
-  function eye(ctx, x, style, ink) {
+  function eye(ctx, x, style, ink, look) {
     ctx.lineCap = 'round';
     if (style === 'shut' || style === 'happy') {
       ctx.beginPath();
@@ -298,19 +316,29 @@
       ctx.stroke();
       return;
     }
+    // Look toward something (the mouse pointer): the eye shifts inside the face.
+    if (look) x += look.x * 1.8;
+    const ly = look ? look.y * 1.5 : 0;
     const wide = style === 'wide';
     const rx = wide ? 3.8 : style === 'sad' ? 3.1 : 3.4;
     const ry = wide ? 5 : style === 'sad' ? 3.8 : 4.3;
     ctx.beginPath();
-    oval(ctx, x, 0, rx, ry);
+    oval(ctx, x, ly, rx, ry);
     ctx.fillStyle = ink;
     ctx.fill();
+    if (ink !== '#2b1d16') {
+      // Coloured eyes get a pupil, round and big when the pointer is close.
+      ctx.fillStyle = '#1d1512';
+      ctx.beginPath();
+      oval(ctx, x + (look ? look.x * 0.6 : 0), ly, wide ? 2.6 : 1.3, wide ? 3.6 : 3.4);
+      ctx.fill();
+    }
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    oval(ctx, x - 1, -1.7, wide ? 1.7 : 1.4, wide ? 1.7 : 1.4);
+    oval(ctx, x - 1, ly - 1.7, wide ? 1.7 : 1.4, wide ? 1.7 : 1.4);
     ctx.fill();
     ctx.beginPath();
-    oval(ctx, x + 1.2, 1.5, 0.7, 0.7);
+    oval(ctx, x + 1.2, ly + 1.5, 0.7, 0.7);
     ctx.fill();
   }
 
@@ -318,8 +346,8 @@
     const ink = c.eye || '#2b1d16';
     const L = -7;
     const Rr = 8;
-    eye(ctx, L, o.eyes, ink);
-    eye(ctx, Rr, o.eyes, ink);
+    eye(ctx, L, o.eyes, ink, o.look);
+    eye(ctx, Rr, o.eyes, ink, o.look);
     if (o.eyes === 'sad') {
       ctx.strokeStyle = OUT;
       ctx.lineWidth = 1.5;
@@ -374,7 +402,9 @@
     }
   }
 
-  function accessory(ctx, kind, accent) {
+  function hat(ctx, kind, accent, spKey) {
+    // Hats sit between upright ears, a little lower on a puppy.
+    const top = spKey === 'puppy' ? -15 : -16;
     if (kind === 'bow') {
       ctx.save();
       ctx.translate(11, -15);
@@ -394,9 +424,135 @@
       blob(ctx, GOLD, () => oval(ctx, 0, 0, 2.5, 2.5), 1.2);
       ctx.restore();
     }
+    if (kind === 'beanie') {
+      blob(ctx, accent, () => {
+        ctx.moveTo(-15, top + 4);
+        ctx.bezierCurveTo(-14, top - 14, 14, top - 14, 15, top + 4);
+        ctx.closePath();
+      });
+      blob(ctx, lighten(accent, 0.35), () => ctx.roundRect(-16.5, top + 1, 33, 6, 3), 1.8);
+      blob(ctx, lighten(accent, 0.55), () => oval(ctx, 0, top - 11, 4.2, 4.2), 1.6);
+    }
+    if (kind === 'party') {
+      ctx.save();
+      ctx.translate(4, top + 1);
+      ctx.rotate(0.22);
+      blob(ctx, accent, () => { ctx.moveTo(-8, 0); ctx.lineTo(0, -22); ctx.lineTo(8, 0); ctx.closePath(); });
+      ctx.fillStyle = '#ffffff';
+      for (const [dx, dy] of [[-2.5, -5], [2.5, -10], [-0.5, -15]]) { ctx.beginPath(); oval(ctx, dx, dy, 1.4, 1.4); ctx.fill(); }
+      blob(ctx, GOLD, () => oval(ctx, 0, -23, 3, 3), 1.4);
+      ctx.restore();
+    }
+    if (kind === 'crown') {
+      blob(ctx, GOLD, () => {
+        ctx.moveTo(-10, top + 1);
+        ctx.lineTo(-11, top - 9);
+        ctx.lineTo(-5, top - 4);
+        ctx.lineTo(0, top - 11);
+        ctx.lineTo(5, top - 4);
+        ctx.lineTo(11, top - 9);
+        ctx.lineTo(10, top + 1);
+        ctx.closePath();
+      }, 1.8);
+      blob(ctx, accent, () => oval(ctx, 0, top - 3, 1.8, 1.8), 0);
+    }
+  }
+
+  function specs(ctx, kind) {
+    if (kind === 'none' || !kind) return;
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = OUT;
+    for (const x of [-7, 8]) {
+      ctx.beginPath();
+      oval(ctx, x, 0, 5.6, 5.2);
+      ctx.fillStyle = kind === 'shades' ? 'rgba(30,24,30,0.92)' : 'rgba(255,255,255,0.28)';
+      ctx.fill();
+      ctx.stroke();
+      if (kind === 'shades') {
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath();
+        oval(ctx, x - 2, -2, 1.6, 1);
+        ctx.fill();
+      }
+    }
+    ctx.beginPath();
+    ctx.moveTo(-1.4, -0.8);
+    ctx.quadraticCurveTo(0.5, -2.4, 2.4, -0.8);
+    ctx.moveTo(-12.6, -1);
+    ctx.lineTo(-18, -3);
+    ctx.moveTo(13.6, -1);
+    ctx.lineTo(19, -3);
+    ctx.stroke();
+  }
+
+  function neck(ctx, kind, accent) {
     if (kind === 'collar') {
       limb(ctx, accent, 3.6, () => ctx.ellipse(1, 14, 13, 4.5, 0, 0.12 * Math.PI, 0.88 * Math.PI));
       blob(ctx, GOLD, () => oval(ctx, 1, 19.5, 3.2, 3.2), 1.5);
+    }
+    if (kind === 'scarf') {
+      blob(ctx, accent, () => { ctx.moveTo(-9, 17); ctx.lineTo(-13, 31); ctx.lineTo(-5, 31); ctx.lineTo(-3, 18); ctx.closePath(); }, 1.8);
+      limb(ctx, accent, 6, () => ctx.ellipse(1, 14, 13.5, 4.8, 0, 0.08 * Math.PI, 0.92 * Math.PI));
+      ctx.strokeStyle = lighten(accent, 0.45);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (const x of [-6, 0, 6]) { ctx.moveTo(x, 16.5); ctx.lineTo(x + 1.5, 20.5); }
+      ctx.stroke();
+    }
+    if (kind === 'bandana') {
+      blob(ctx, accent, () => { ctx.moveTo(-12, 13); ctx.quadraticCurveTo(1, 18, 14, 13); ctx.lineTo(1, 27); ctx.closePath(); }, 1.8);
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (const [x, y] of [[-4, 17], [5, 17], [1, 22]]) { ctx.beginPath(); oval(ctx, x, y, 1.2, 1.2); ctx.fill(); }
+    }
+  }
+
+  // Coat markings, painted inside a clip of the head or body.
+  function markings(ctx, part, c, b) {
+    const p = c.pattern;
+    if (!p) return;
+    if (part === 'head') {
+      if (p === 'tuxedo') { ctx.fillStyle = c.l; ctx.beginPath(); oval(ctx, 1, 11, 12, 10); ctx.fill(); ctx.beginPath(); ctx.moveTo(-2, 4); ctx.lineTo(1, -10); ctx.lineTo(4, 4); ctx.fill(); }
+      if (p === 'points') {
+        const g = ctx.createRadialGradient(1, 6, 1, 1, 4, 17);
+        g.addColorStop(0, c.d);
+        g.addColorStop(0.55, c.d + 'cc');
+        g.addColorStop(1, c.d + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(-22, -20, 44, 40);
+      }
+      if (p === 'tabby') {
+        ctx.strokeStyle = c.d;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (const dx of [-4, 1, 6]) { ctx.moveTo(dx, -17); ctx.lineTo(dx * 0.8, -11); }
+        ctx.moveTo(-20, 1); ctx.lineTo(-14, 2);
+        ctx.moveTo(21, 1); ctx.lineTo(15, 2);
+        ctx.stroke();
+      }
+      if (p === 'patches') {
+        ctx.fillStyle = c.p1; ctx.beginPath(); oval(ctx, -12, -9, 10, 9, 0.4); ctx.fill();
+        ctx.fillStyle = c.p2; ctx.beginPath(); oval(ctx, 13, -12, 8, 7, -0.3); ctx.fill();
+      }
+      return;
+    }
+    // body
+    if (p === 'tuxedo') { ctx.fillStyle = c.l; ctx.beginPath(); oval(ctx, b.x + b.rx * 0.45, b.y + b.ry * 0.35, b.rx * 0.55, b.ry * 0.8, b.rot); ctx.fill(); }
+    if (p === 'tabby') {
+      ctx.strokeStyle = c.d;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const x = b.x + i * b.rx * 0.33;
+        ctx.moveTo(x, b.y - b.ry - 2);
+        ctx.quadraticCurveTo(x - 4, b.y - b.ry * 0.4, x - 1, b.y + b.ry * 0.05);
+      }
+      ctx.stroke();
+    }
+    if (p === 'patches') {
+      ctx.fillStyle = c.p1; ctx.beginPath(); oval(ctx, b.x - b.rx * 0.45, b.y - b.ry * 0.35, b.rx * 0.5, b.ry * 0.55, 0.3); ctx.fill();
+      ctx.fillStyle = c.p2; ctx.beginPath(); oval(ctx, b.x + b.rx * 0.4, b.y - b.ry * 0.5, b.rx * 0.32, b.ry * 0.4, -0.2); ctx.fill();
     }
   }
 
@@ -421,7 +577,8 @@
     if (spKey === 'puppy') { ctx.beginPath(); oval(ctx, 2, 7.5, 9.5, 7); ctx.fill(); }
     if (spKey === 'bunny') { ctx.beginPath(); oval(ctx, 1, 7.5, 6.5, 5); ctx.fill(); }
     if (spKey === 'fox') { ctx.beginPath(); oval(ctx, 1, 11, 18, 9.5); ctx.fill(); }
-    if (spKey === 'cat') {
+    markings(ctx, 'head', c);
+    if (spKey === 'cat' && !c.pattern) {
       // Three little forehead stripes.
       ctx.strokeStyle = c.s;
       ctx.lineWidth = 2;
@@ -439,7 +596,9 @@
     ctx.stroke();
     drawFace(ctx, spKey, c, o);
     earsFront(ctx, spKey, c, droop, o.flap || 0);
-    accessory(ctx, o.accessory, accent);
+    specs(ctx, o.face);
+    neck(ctx, o.neck, accent);
+    hat(ctx, o.hat, accent, spKey);
   }
 
   // ---------- whole pet ----------
@@ -456,8 +615,13 @@
       else eyes = 'open';
     }
     const moving = pose === 'walk' || pose === 'run';
+    // Older settings had one accessory; it maps onto the new slots.
+    const old = o.accessory;
     return {
       ...o,
+      hat: o.hat || (old === 'bow' || old === 'flower' ? old : 'none'),
+      face: o.face || 'none',
+      neck: o.neck || (old === 'collar' ? 'collar' : 'none'),
       species: sp,
       mood,
       pose,
@@ -470,14 +634,110 @@
 
   // Draws the pet standing at (x, y) on the canvas. Returns where its head is,
   // so speech bubbles can sit above it.
+  // ---------- the desk: a little keyboard and mouse for typing along ----------
+  // In pet coordinates (facing you, feet on y = 0). Rows 0-3 have 12 keys,
+  // row 4 is the space bar.
+  const KEYBOARD = { x: -35, y: -17, w: 70, h: 18, rowH: 2.9, cols: 12 };
+  const KW = (KEYBOARD.w - 9) / KEYBOARD.cols;
+  function keyAt(row, col) {
+    const K = KEYBOARD;
+    if (row >= 4) return { x: 0, y: K.y + 2 + 4 * K.rowH + 1.4, w: 28, h: 2.3 };
+    return { x: K.x + 3 + row * 0.9 + (col + 0.5) * KW, y: K.y + 2 + row * K.rowH + K.rowH / 2, w: KW - 1.1, h: K.rowH - 0.8 };
+  }
+  const MOUSE = { x: 47, y: -8 };
+
+  function drawDeskProps(ctx, d, accent) {
+    const K = KEYBOARD;
+    // Cord, then mouse.
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(MOUSE.x - 2, MOUSE.y - 4.5);
+    ctx.quadraticCurveTo(MOUSE.x - 4, K.y - 4, K.x + K.w - 6, K.y + 1);
+    ctx.stroke();
+    blob(ctx, '#f4f0e8', () => oval(ctx, MOUSE.x, MOUSE.y, 6.4, 5), 1.8);
+    ctx.beginPath();
+    ctx.moveTo(MOUSE.x - 6, MOUSE.y - 1);
+    ctx.lineTo(MOUSE.x + 6, MOUSE.y - 1);
+    ctx.moveTo(MOUSE.x, MOUSE.y - 5);
+    ctx.lineTo(MOUSE.x, MOUSE.y - 1);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    blob(ctx, d.wheel > 0 ? accent : '#8b8590', () => ctx.roundRect(MOUSE.x - 1.2, MOUSE.y - 4.3 + (d.wheel || 0) * 1.2, 2.4, 2.6, 1), 0);
+    // Keyboard case and keys.
+    blob(ctx, '#3d3843', () => ctx.roundRect(K.x, K.y, K.w, K.h, 3.5), 2);
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < K.cols; col++) {
+        const k = keyAt(row, col);
+        ctx.fillStyle = '#f1ece3';
+        ctx.fillRect(k.x - k.w / 2, k.y - k.h / 2, k.w, k.h);
+      }
+    }
+    const sp = keyAt(4, 0);
+    ctx.fillStyle = '#f1ece3';
+    ctx.fillRect(sp.x - sp.w / 2, sp.y - sp.h / 2, sp.w, sp.h);
+    // Keys you just pressed glow and fade.
+    for (const l of d.lit || []) {
+      const k = keyAt(l.row, l.col);
+      ctx.globalAlpha = Math.max(0, Math.min(1, l.a));
+      ctx.fillStyle = accent;
+      ctx.fillRect(k.x - k.w / 2 - 0.4, k.y - k.h / 2 - 0.4, k.w + 0.8, k.h + 0.8);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function pawSpot(target, down, rest) {
+    if (target === 'mouse') return { x: MOUSE.x - 1, y: MOUSE.y - 3.5 + (down ? 1.2 : 0) };
+    if (!target) return rest;
+    const k = keyAt(target.row, target.col);
+    return { x: k.x, y: k.y - (down ? 0.5 : 3) };
+  }
+
+  function drawArms(ctx, d, c) {
+    const arm = c.pattern === 'points' ? c.d : c.b;
+    const pawC = c.pattern === 'tuxedo' ? c.l : arm;
+    const sides = [
+      [-9, pawSpot(d.left, d.leftDown, { x: -14, y: -9 })],
+      [9, pawSpot(d.right, d.rightDown, { x: 14, y: -9 })],
+    ];
+    for (const [sx, p] of sides) {
+      limb(ctx, arm, 7.5, () => { ctx.moveTo(sx, -36); ctx.quadraticCurveTo(sx + (p.x - sx) * 0.2, p.y - 8, p.x, p.y); });
+      blob(ctx, pawC, () => oval(ctx, p.x, p.y, 4.4, 3.1), 1.8);
+    }
+  }
+
+  // ---------- nap basket ----------
+  function basketBack(ctx, accent) {
+    blob(ctx, '#b77d47', () => oval(ctx, -3, -8, 41, 12));
+    blob(ctx, lighten(accent, 0.55), () => oval(ctx, -3, -9, 36, 8), 0);
+  }
+  function basketFront(ctx) {
+    blob(ctx, '#d39a5e', () => {
+      ctx.moveTo(-44, -9);
+      ctx.quadraticCurveTo(-42, 7, -3, 7);
+      ctx.quadraticCurveTo(36, 7, 38, -9);
+      ctx.quadraticCurveTo(-3, -1, -44, -9);
+      ctx.closePath();
+    });
+    ctx.strokeStyle = '#a86e3a';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let x = -34; x <= 28; x += 8) { ctx.moveTo(x, -4); ctx.lineTo(x + 2, 5); }
+    ctx.stroke();
+  }
+
+  // ---------- whole pet ----------
+  // Draws the pet standing at (x, y) on the canvas. Returns where its head is,
+  // so speech bubbles can sit above it.
   function draw(ctx, opts) {
     const o = defaults(opts);
     const sp = SPECIES[o.species];
     const c = COATS[o.coat] || COATS[sp.coat];
     const accent = ACCENTS[o.accent] || ACCENTS.red;
     const s = o.s || 1;
-    const dir = o.dir || 1;
     const R = rig(o.pose, o.t, o.mood);
+    const dir = R.desk ? 1 : o.dir || 1; // at the desk it always faces you
+    const basket = o.basket && (o.pose === 'sleep' || o.pose === 'lie');
 
     ctx.save();
     ctx.translate(o.x, o.y);
@@ -486,11 +746,16 @@
     if (R.shadow && !o.noShadow) {
       ctx.fillStyle = 'rgba(60,40,30,0.13)';
       ctx.beginPath();
-      oval(ctx, -2, 0, R.shadow, 3.5);
+      oval(ctx, R.desk ? 6 : -2, 0, basket ? 44 : R.shadow, 3.5);
       ctx.fill();
     }
-    const legColor = (far) => (far ? c.s : c.b);
-    const drawLeg = (l) => limb(ctx, legColor(l.far), 8.5, () => { ctx.moveTo(l.hx, l.hy); ctx.lineTo(l.fx, l.fy); });
+    if (basket) basketBack(ctx, accent);
+    const points = c.pattern === 'points';
+    const legColor = (far) => (points ? c.d : far ? c.s : c.b);
+    const drawLeg = (l) => {
+      limb(ctx, legColor(l.far), 8.5, () => { ctx.moveTo(l.hx, l.hy); ctx.lineTo(l.fx, l.fy); });
+      if (c.pattern === 'tuxedo') blob(ctx, c.l, () => oval(ctx, l.fx, l.fy - 0.5, 4.6, 3.4), 1.4);
+    };
     R.legs.filter((l) => l.far).forEach(drawLeg);
     drawTail(ctx, sp, c, R.tail, o.t, o.mood);
 
@@ -499,35 +764,52 @@
     g.addColorStop(0, lighten(c.b, 0.25));
     g.addColorStop(1, c.s);
     blob(ctx, g, () => oval(ctx, b.x, b.y, b.rx, b.ry, b.rot));
-    if (o.species === 'puppy' || o.species === 'fox') {
-      ctx.save();
-      ctx.beginPath();
-      oval(ctx, b.x, b.y, b.rx - 1, b.ry - 1, b.rot);
-      ctx.clip();
+    ctx.save();
+    ctx.beginPath();
+    oval(ctx, b.x, b.y, b.rx - 1, b.ry - 1, b.rot);
+    ctx.clip();
+    if ((o.species === 'puppy' || o.species === 'fox') && c.pattern !== 'tuxedo') {
       ctx.fillStyle = c.l;
       ctx.beginPath();
-      oval(ctx, b.x + 6, b.y + b.ry * 0.75, b.rx * 0.6, b.ry * 0.45, b.rot);
+      if (R.desk) oval(ctx, 0, b.y + 6, b.rx * 0.6, b.ry * 0.6);
+      else oval(ctx, b.x + 6, b.y + b.ry * 0.75, b.rx * 0.6, b.ry * 0.45, b.rot);
       ctx.fill();
-      ctx.restore();
     }
+    markings(ctx, 'body', c, R.desk ? { ...b, x: b.x - b.rx * 0.45 } : b);
+    ctx.restore();
+    ctx.beginPath();
+    oval(ctx, b.x, b.y, b.rx, b.ry, b.rot);
+    ctx.lineWidth = LW;
+    ctx.strokeStyle = OUT;
+    ctx.stroke();
     if (R.haunch) {
       const h = R.haunch;
-      blob(ctx, c.b, () => oval(ctx, h.x, h.y, h.rx, h.ry));
+      blob(ctx, points ? c.s : c.b, () => oval(ctx, h.x, h.y, h.rx, h.ry));
     }
     R.legs.filter((l) => !l.far).forEach(drawLeg);
-    for (const p of R.paws) blob(ctx, p.far ? c.s : c.b, () => oval(ctx, p.x, p.y, 6.5, 3.6));
+    const pawColor = (far) => (c.pattern === 'tuxedo' ? c.l : points ? c.d : far ? c.s : c.b);
+    for (const p of R.paws) blob(ctx, pawColor(p.far), () => oval(ctx, p.x, p.y, 6.5, 3.6));
+    if (basket) basketFront(ctx);
 
-    ctx.save();
-    ctx.translate(R.head.x, R.head.y);
-    ctx.rotate(R.head.rot);
-    drawHead(ctx, o, c, accent);
-    ctx.restore();
+    const head = () => {
+      ctx.save();
+      ctx.translate(R.head.x, R.head.y);
+      ctx.rotate(R.head.rot);
+      drawHead(ctx, o, c, accent);
+      ctx.restore();
+    };
+    if (R.desk) {
+      // Head first, then the keyboard in front of the tummy, then the arms on top.
+      head();
+      drawDeskProps(ctx, o.desk || {}, accent);
+      drawArms(ctx, o.desk || {}, c);
+    } else head();
     ctx.restore();
 
     return {
       headX: o.x + R.head.x * s * dir,
       headY: o.y + R.head.y * s,
-      top: o.y + (R.head.y + Math.min(-18, sp.earTop)) * s,
+      top: o.y + (R.head.y + Math.min(-18, sp.earTop) + (o.hat === 'party' ? -12 : o.hat === 'beanie' || o.hat === 'crown' ? -6 : 0)) * s,
     };
   }
 
@@ -543,7 +825,7 @@
     ctx.restore();
   }
 
-  const api = { SPECIES, COATS, ACCENTS, ACCESSORIES, draw, face };
+  const api = { SPECIES, COATS, ACCENTS, HATS, FACES, NECKS, draw, face, KEYBOARD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Art = api;
 })(this);

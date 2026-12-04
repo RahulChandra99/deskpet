@@ -38,7 +38,8 @@ function pressed(container, value) {
 const tabs = document.getElementById('tabs');
 const speciesRow = document.getElementById('species');
 const coatsRow = document.getElementById('coats');
-const accessoriesRow = document.getElementById('accessories');
+const slots = { hat: [document.getElementById('hats'), Art.HATS], face: [document.getElementById('faces'), Art.FACES], neck: [document.getElementById('necks'), Art.NECKS] };
+const accentTitle = document.getElementById('accentTitle');
 const accentsRow = document.getElementById('accents');
 const nameInput = document.getElementById('name');
 const set = (key, value) => desk.set(which, key, value);
@@ -64,30 +65,34 @@ function buildPickers() {
   coatsRow.replaceChildren(
     ...Object.entries(Art.COATS).map(([key, c]) => {
       const b = document.createElement('button');
-      b.className = 'swatch';
+      b.className = 'swatch small';
       b.dataset.value = key;
       b.title = c.label;
-      b.style.background = c.b;
+      // Patterned coats show their second colour as a half.
+      const second = c.pattern === 'patches' ? c.p1 : c.pattern === 'points' || c.pattern === 'tabby' ? c.d : c.pattern === 'tuxedo' ? c.l : null;
+      b.style.background = second ? `linear-gradient(135deg, ${c.b} 50%, ${second} 50%)` : c.b;
       b.onclick = () => set('coat', key);
       return b;
     })
   );
 
-  accessoriesRow.replaceChildren(
-    ...Object.entries(Art.ACCESSORIES).map(([key, a]) => {
-      const b = document.createElement('button');
-      b.className = 'chip';
-      b.dataset.value = key;
-      b.textContent = a.label;
-      b.onclick = () => set('accessory', key);
-      return b;
-    })
-  );
+  for (const [key, [row, options]] of Object.entries(slots)) {
+    row.replaceChildren(
+      ...Object.entries(options).map(([value, o]) => {
+        const b = document.createElement('button');
+        b.className = 'chip';
+        b.dataset.value = value;
+        b.textContent = o.label;
+        b.onclick = () => set(key, value);
+        return b;
+      })
+    );
+  }
 
   accentsRow.replaceChildren(
     ...Object.entries(Art.ACCENTS).map(([key, hex]) => {
       const b = document.createElement('button');
-      b.className = 'swatch';
+      b.className = 'swatch small';
       b.dataset.value = key;
       b.title = key[0].toUpperCase() + key.slice(1);
       b.style.background = hex;
@@ -128,9 +133,12 @@ function render(s) {
   }
   pressed(speciesRow, l.species);
   pressed(coatsRow, l.coat);
-  pressed(accessoriesRow, l.accessory);
+  for (const [key, [row]] of Object.entries(slots)) pressed(row, l[key] || 'none');
   pressed(accentsRow, l.accent);
-  accentsRow.style.display = l.accessory === 'none' ? 'none' : 'flex';
+  // The colour only matters once there's something to colour.
+  const wearing = (l.hat && l.hat !== 'none') || (l.neck && l.neck !== 'none'); // glasses don't use it
+  accentsRow.style.display = wearing ? 'flex' : 'none';
+  accentTitle.style.display = wearing ? 'block' : 'none';
   if (document.activeElement !== nameInput) nameInput.value = l.petName;
 }
 

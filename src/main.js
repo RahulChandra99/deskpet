@@ -1,12 +1,16 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, systemPreferences, Notification, shell, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, systemPreferences, Notification, shell, powerMonitor, globalShortcut } = require('electron');
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const Art = require('./art');
 const Doom = require('./doomscroll');
+const Input = require('./input');
 
-const WIN_W = 150;
-const WIN_H = 170;
+// The pet's window. Small/Large scale the whole thing.
+const SIZES = { small: 0.75, normal: 1, large: 1.35 };
+const scale = () => SIZES[settings.size] || 1;
+const winW = () => Math.round(150 * scale());
+const winH = () => Math.round(170 * scale());
 const isMac = process.platform === 'darwin';
 
 const wins = [null, null]; // your pet, and the second pet
@@ -19,6 +23,10 @@ let tray;
 // `allow` runs before switching on and can refuse (e.g. mic permission).
 const FEATURES = [
   { key: 'claudeNotes', label: 'Tell me when Claude is done', on: true },
+  { key: 'typing', label: 'Type along with me', on: true, allow: () => keysAllowed() },
+  { key: 'keySounds', label: 'Key sounds', on: true },
+  { key: 'eyes', label: 'Eyes follow the mouse', on: true },
+  { key: 'focus', label: 'Focus timer', on: true },
   { key: 'doomHealth', label: 'Doomscroll health', on: true },
   { key: 'roam', label: 'Wander anywhere', on: true },
   { key: 'chase', label: 'Chase the mouse', on: true },
@@ -29,14 +37,31 @@ const FEATURES = [
   { key: 'listen', label: 'Listen to mic', on: true, allow: () => micAllowed() },
 ];
 const PET_DEFAULTS = [
-  { petName: 'Mochi', species: 'puppy', coat: 'cream', accessory: 'none', accent: 'red' },
-  { petName: 'Biscuit', species: 'cat', coat: 'ginger', accessory: 'collar', accent: 'blue' },
+  { petName: 'Mochi', species: 'puppy', coat: 'cream', hat: 'none', face: 'none', neck: 'bandana', accent: 'red' },
+  { petName: 'Biscuit', species: 'cat', coat: 'tabby', hat: 'none', face: 'none', neck: 'collar', accent: 'blue' },
 ];
 const DEFAULTS = {
   ...Object.fromEntries(FEATURES.map((f) => [f.key, f.on])),
   hideIdle: false, // an option of claudeNotes, not a feature of its own
   pets: PET_DEFAULTS,
   health: 100,
+  // Plain settings, not features: they live in their own menu sections.
+  locked: false, // clicks go straight through the pet
+  size: 'normal',
+  opacity: 1,
+  greenScreen: false,
+  focusMinutes: 25,
+  breakMinutes: 5,
+  dailyGoal: 50, // minutes of focus a day that keep your streak going
+  stats: {}, // { 'YYYY-MM-DD': { focus: minutes, doom: minutes } }
+};
+// The options the Focus menu and Stats window may change, and what's valid.
+const OPTIONS = {
+  focusMinutes: (v) => Number.isInteger(v) && v >= 5 && v <= 120,
+  breakMinutes: (v) => Number.isInteger(v) && v >= 1 && v <= 30,
+  dailyGoal: (v) => Number.isInteger(v) && v >= 5 && v <= 600,
+  size: (v) => v in SIZES,
+  opacity: (v) => typeof v === 'number' && v >= 0.3 && v <= 1,
 };
 
 // What the Customise window may change for each pet, and what counts as valid.
@@ -44,7 +69,9 @@ const LOOK = {
   petName: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 20,
   species: (v) => v in Art.SPECIES,
   coat: (v) => v in Art.COATS,
-  accessory: (v) => v in Art.ACCESSORIES,
+  hat: (v) => v in Art.HATS,
+  face: (v) => v in Art.FACES,
+  neck: (v) => v in Art.NECKS,
   accent: (v) => v in Art.ACCENTS,
 };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -58,11 +85,19 @@ function loadSettings() {
   for (const k of Object.keys(LOOK)) delete saved[k];
   const pets = PET_DEFAULTS.map((d, i) => {
     const p = { ...d, ...(saved.pets?.[i] || {}) };
+    // One accessory became three slots.
+    if (p.accessory) {
+      if (p.accessory === 'bow' || p.accessory === 'flower') p.hat = p.accessory;
+      if (p.accessory === 'collar') p.neck = 'collar';
+      delete p.accessory;
+    }
     for (const [k, ok] of Object.entries(LOOK)) if (!ok(p[k])) p[k] = d[k];
     return p;
   });
   settings = { ...structuredClone(DEFAULTS), ...saved, pets };
   if (typeof settings.health !== 'number') settings.health = 100;
+  for (const [k, ok] of Object.entries(OPTIONS)) if (!ok(settings[k])) settings[k] = DEFAULTS[k];
+  if (!settings.stats || typeof settings.stats !== 'object') settings.stats = {};
 }
 
 function save() {
@@ -71,7 +106,7 @@ function save() {
 }
 
 function broadcast(channel, data) {
-  for (const w of [...wins, customiseWin]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
+  for (const w of [...wins, customiseWin, statsWin]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
 }
 
 function setSetting(key, value) {
@@ -80,6 +115,10 @@ function setSetting(key, value) {
   broadcast('settings', settings);
   if (key === 'secondPet') value ? createPet(1) : closePet(1);
   if (key === 'doomHealth') value ? Doom.start(onDoomTick) : Doom.stop();
+  if (key === 'typing') value ? startTyping() : Input.stop();
+  if (key === 'focus' && !value) stopFocus();
+  if (key === 'size') { closePet(0); closePet(1); createPet(0); if (settings.secondPet) createPet(1); }
+  if (key === 'opacity') for (const w of wins) if (w && !w.isDestroyed()) w.setOpacity(value);
   if (tray) tray.setContextMenu(buildMenu());
 }
 
@@ -100,6 +139,34 @@ async function micAllowed() {
   return systemPreferences.askForMediaAccess('microphone');
 }
 
+// ---------- typing along ----------
+// macOS only shows other apps' keys to apps you've allowed under Accessibility.
+// Asking opens System Settings; then we wait for you to tick DeskPet.
+let axWait = null;
+function keysAllowed() {
+  if (!isMac || systemPreferences.isTrustedAccessibilityClient(false)) return true;
+  systemPreferences.isTrustedAccessibilityClient(true); // shows the prompt
+  if (!axWait) {
+    const until = Date.now() + 5 * 60 * 1000;
+    axWait = setInterval(() => {
+      if (systemPreferences.isTrustedAccessibilityClient(false) || Date.now() > until || !settings.typing) {
+        clearInterval(axWait);
+        axWait = null;
+        if (settings.typing) startTyping();
+      }
+    }, 2000);
+  }
+  return true; // stays on; the hook starts once you've allowed it
+}
+
+function startTyping() {
+  if (isMac && !systemPreferences.isTrustedAccessibilityClient(false)) return;
+  const ok = Input.start((kind, data) => {
+    for (const w of wins) if (w && !w.isDestroyed()) w.webContents.send('input', kind, data);
+  });
+  if (process.env.DESKPET_DEBUG) console.log(`[input] hook ${ok ? 'running' : 'failed'}`);
+}
+
 // One settings folder whether it runs from source (npm start) or as DeskPet.app.
 app.setName('DeskPet');
 app.setPath('userData', path.join(app.getPath('appData'), 'DeskPet'));
@@ -111,10 +178,10 @@ function createPet(i) {
   if (wins[i] && !wins[i].isDestroyed()) return;
   const { workArea } = screen.getPrimaryDisplay();
   const w = new BrowserWindow({
-    width: WIN_W,
-    height: WIN_H,
-    x: Math.round(workArea.x + workArea.width / 2 - WIN_W / 2 + (i ? 170 : 0)),
-    y: workArea.y + workArea.height - WIN_H,
+    width: winW(),
+    height: winH(),
+    x: Math.round(workArea.x + workArea.width / 2 - winW() / 2 + (i ? winW() + 20 : 0)),
+    y: workArea.y + workArea.height - winH(),
     transparent: true,
     frame: false,
     resizable: false,
@@ -135,7 +202,8 @@ function createPet(i) {
   if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Start click-through; the renderer turns it off while the mouse is over the pet.
   w.setIgnoreMouseEvents(true, { forward: true });
-  const query = { pet: String(i) };
+  if (settings.opacity < 1) w.setOpacity(settings.opacity);
+  const query = { pet: String(i), scale: String(scale()) };
   if (process.env.DESKPET_DEBUG) query.debug = '1';
   w.loadFile(path.join(__dirname, 'index.html'), { query });
   // DESKPET_DEBUG=1 npm start prints the pets' console (mic levels) to the terminal.
@@ -162,7 +230,7 @@ function openCustomise() {
   }
   customiseWin = new BrowserWindow({
     width: 400,
-    height: 660,
+    height: 870,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -207,6 +275,7 @@ function buildMenu() {
     ...(settings.doomHealth ? [{ label: healthLabel(), enabled: false }] : []),
     { label: 'Customise...', click: openCustomise },
     { type: 'separator' },
+    ...(settings.focus ? focusMenu() : []),
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
     { label: settings.secondPet ? 'Call them here' : `Call ${a.petName} here`, click: () => send('come') },
     { type: 'separator' },
@@ -223,6 +292,27 @@ function buildMenu() {
       enabled: settings.claudeNotes,
       click: (i) => setSetting('hideIdle', i.checked),
     },
+    { type: 'separator' },
+    {
+      label: 'Lock in place',
+      type: 'checkbox',
+      checked: settings.locked,
+      accelerator: 'CommandOrControl+Alt+L',
+      click: (i) => setSetting('locked', i.checked),
+    },
+    {
+      label: 'Size',
+      submenu: Object.keys(SIZES).map((k) => ({
+        label: k[0].toUpperCase() + k.slice(1), type: 'radio', checked: settings.size === k, click: () => setSetting('size', k),
+      })),
+    },
+    {
+      label: 'Opacity',
+      submenu: [1, 0.8, 0.6, 0.4].map((v) => ({
+        label: `${v * 100}%`, type: 'radio', checked: Math.abs(settings.opacity - v) < 0.01, click: () => setSetting('opacity', v),
+      })),
+    },
+    { label: 'Green screen (for streaming)', type: 'checkbox', checked: settings.greenScreen, click: (i) => setSetting('greenScreen', i.checked) },
     { type: 'separator' },
     {
       label: 'Open at login',
@@ -251,7 +341,7 @@ function createTray() {
 // ---------- IPC from the pets ----------
 ipcMain.handle('position', (e) => {
   const [x, y] = winOf(e).getPosition();
-  return { x, y, w: WIN_W, h: WIN_H };
+  return { x, y, w: winW(), h: winH() };
 });
 
 ipcMain.handle('displays', () => {
@@ -278,11 +368,14 @@ ipcMain.on('move', (e, x, y) => {
 
 ipcMain.on('click-through', (e, on) => {
   const w = winOf(e);
-  if (w) w.setIgnoreMouseEvents(on, { forward: true });
+  // Locked: the pet never catches the mouse, so clicks always reach what's under it.
+  if (w) w.setIgnoreMouseEvents(on || settings.locked, { forward: true });
 });
 
 ipcMain.handle('settings', () => settings);
 ipcMain.handle('health', () => ({ health: settings.health, scrolling: doomNow }));
+ipcMain.handle('idle', () => powerMonitor.getSystemIdleTime());
+ipcMain.handle('focus', () => focusState());
 
 ipcMain.on('set-visible', (e, on) => {
   const w = winOf(e);
@@ -347,7 +440,9 @@ const HEAL_PER_SEC = 1 / 30; // empty to full in 50 minutes off it
 function onDoomTick(scrolling, seconds) {
   const now = scrolling && powerMonitor.getSystemIdleTime() < 60;
   const before = settings.health;
-  if (now) settings.health = Math.max(0, settings.health - DRAIN_PER_SEC * seconds);
+  // Doomscrolling in the middle of a focus session hurts twice as much.
+  if (now) settings.health = Math.max(0, settings.health - DRAIN_PER_SEC * seconds * (focus.phase === 'focus' ? 2 : 1));
+  if (now) addStat('doom', seconds / 60);
   else settings.health = Math.min(100, settings.health + HEAL_PER_SEC * seconds);
   const changed = now !== doomNow;
   doomNow = now;
@@ -358,6 +453,118 @@ function onDoomTick(scrolling, seconds) {
     save();
   }
 }
+
+// ---------- focus timer and stats ----------
+// Focus for focusMinutes, then a break of breakMinutes, when your pet naps in
+// its basket. The menu bar shows the time left on a Mac.
+let focus = { phase: 'idle', endsAt: 0, startedAt: 0 };
+// DESKPET_FAST_FOCUS=1 makes a "minute" one second, for testing a whole cycle.
+const MINUTE = process.env.DESKPET_FAST_FOCUS ? 1000 : 60000;
+let focusTimer = null;
+
+const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function addStat(kind, minutes) {
+  const day = (settings.stats[today()] ||= { focus: 0, doom: 0 });
+  day[kind] = Math.round((day[kind] + minutes) * 100) / 100;
+  // Keep about two months.
+  const keys = Object.keys(settings.stats).sort();
+  for (const k of keys.slice(0, Math.max(0, keys.length - 62))) delete settings.stats[k];
+}
+
+function focusState() {
+  return { phase: focus.phase, left: Math.max(0, Math.round((focus.endsAt - Date.now()) / 1000)), total: focus.total || 0 };
+}
+
+const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
+function setPhase(phase, minutes) {
+  focus = { phase, startedAt: Date.now(), endsAt: Date.now() + minutes * MINUTE, total: (minutes * MINUTE) / 1000 };
+  clearInterval(focusTimer);
+  focusTimer = phase === 'idle' ? null : setInterval(focusTick, 1000);
+  broadcast('focus', focusState());
+  if (phase === 'idle' && tray && isMac) tray.setTitle('');
+  tray?.setContextMenu(buildMenu());
+}
+
+function startFocus() { setPhase('focus', settings.focusMinutes); }
+
+function stopFocus() {
+  if (focus.phase === 'focus') addStat('focus', Math.floor((Date.now() - focus.startedAt) / MINUTE));
+  if (focus.phase !== 'idle') { setPhase('idle', 0); save(); }
+}
+
+function notify(title, body) {
+  new Notification({ title, body, silent: true }).show();
+}
+
+function focusTick() {
+  const { left } = focusState();
+  if (isMac && tray) tray.setTitle(` ${mmss(left)}`, { fontType: 'monospacedDigit' });
+  if (left > 0) return;
+  const name = settings.pets[0].petName;
+  if (focus.phase === 'focus') {
+    addStat('focus', settings.focusMinutes);
+    save();
+    notify('Focus done', `${name} is napping. Take ${settings.breakMinutes} minutes off too.`);
+    setPhase('break', settings.breakMinutes);
+  } else {
+    notify("Break's over", `${name} is up again. Start another focus from the menu when you're ready.`);
+    setPhase('idle', 0);
+  }
+}
+
+function focusMenu() {
+  const { phase, left } = focusState();
+  const items = [];
+  if (phase === 'idle') items.push({ label: `Start focus (${settings.focusMinutes} min)`, click: startFocus });
+  if (phase === 'focus') items.push({ label: `Stop focus (${mmss(left)} left)`, click: stopFocus });
+  if (phase === 'break') items.push({ label: 'Skip break', click: () => setPhase('idle', 0) });
+  items.push({
+    label: 'Focus settings',
+    submenu: [
+      { label: 'Focus length', enabled: false },
+      ...[15, 25, 45, 60].map((m) => ({ label: `${m} minutes`, type: 'radio', checked: settings.focusMinutes === m, click: () => setSetting('focusMinutes', m) })),
+      { type: 'separator' },
+      { label: 'Break length', enabled: false },
+      ...[5, 10, 15].map((m) => ({ label: `${m} minutes`, type: 'radio', checked: settings.breakMinutes === m, click: () => setSetting('breakMinutes', m) })),
+    ],
+  });
+  items.push({ label: 'Stats...', click: openStats }, { type: 'separator' });
+  return items;
+}
+
+// ---------- Stats window ----------
+let statsWin = null;
+function openStats() {
+  if (statsWin && !statsWin.isDestroyed()) { statsWin.show(); statsWin.focus(); return; }
+  statsWin = new BrowserWindow({
+    width: 420,
+    height: 590,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: 'Stats',
+    backgroundColor: '#fbf6ee',
+    webPreferences: { preload: path.join(__dirname, 'stats-preload.js') },
+  });
+  statsWin.setMenuBarVisibility(false);
+  statsWin.loadFile(path.join(__dirname, 'stats.html'));
+  if (isMac) app.focus({ steal: true });
+  statsWin.on('closed', () => { statsWin = null; });
+}
+
+ipcMain.handle('stats', () => ({
+  stats: settings.stats,
+  goal: settings.dailyGoal,
+  today: today(),
+  options: { dailyGoal: settings.dailyGoal, focusMinutes: settings.focusMinutes, breakMinutes: settings.breakMinutes },
+}));
+ipcMain.on('option:set', (_e, key, value) => {
+  if (!(key in OPTIONS) || !OPTIONS[key](value)) return;
+  setSetting(key, value);
+});
 
 // ---------- Claude Code hooks ----------
 // Claude Code's Stop and Notification hooks POST their JSON here (see README).
@@ -412,6 +619,10 @@ app.whenReady().then(async () => {
   if (settings.secondPet) createPet(1);
   startHookServer();
   if (settings.doomHealth) Doom.start(onDoomTick);
+  if (settings.typing) keysAllowed() && startTyping();
+  globalShortcut.register('CommandOrControl+Alt+L', () => setSetting('locked', !settings.locked));
+  if (process.env.DESKPET_STATS) openStats();
+  if (process.env.DESKPET_FAST_FOCUS) startFocus();
   if (askMic) setSetting('listen', await micAllowed());
   if (process.env.DESKPET_CUSTOMISE) openCustomise(); // for testing without clicking the tray
   const changed = () => send('screens-changed');
@@ -420,5 +631,6 @@ app.whenReady().then(async () => {
   screen.on('display-added', changed);
 });
 
-app.on('before-quit', () => { Doom.stop(); save(); });
+app.on('before-quit', () => { stopFocus(); Doom.stop(); Input.stop(); save(); });
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());

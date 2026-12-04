@@ -9,16 +9,23 @@ const DEBUG = query.has('debug');
 const A = window.CatAudio;
 
 const FPS = 30;
-const W = 150;
-const H = 170;
-const GROUND = H - 8; // where the feet touch, in window coordinates
+// The pet is drawn in a 150x170 space (DW, DH) and the window is that times
+// S (Size in the menu). W, H and GROUND are the window's own size, used for
+// moving around the screen.
+const S = Number(query.get('scale')) || 1;
+const DW = 150;
+const DH = 170;
+const DG = DH - 8; // where the feet touch, in drawing coordinates
+const W = Math.round(DW * S);
+const H = Math.round(DH * S);
+const GROUND = DG * S;
 const DPR = window.devicePixelRatio || 1;
 canvas.width = W * DPR;
 canvas.height = H * DPR;
 canvas.style.width = `${W}px`;
 canvas.style.height = `${H}px`;
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
-ctx.scale(DPR, DPR);
+ctx.scale(DPR * S, DPR * S);
 
 const WALK_SPEED = 1.6;
 const RUN_SPEED = 6;
@@ -41,11 +48,18 @@ const pet = {
   startleCool: 0,
   notes: [], // Claude news waiting for you, e.g. [{ kind: 'done', project: 'deskpet' }]
   onArrive: null, // what to do when a run ends
-  head: { x: W / 2, top: 40 }, // filled in by draw(), for bubbles
+  head: { x: DW / 2, y: 60, top: 40 }, // filled in by draw(), for bubbles
+  look: null, // where the eyes point, { x, y } from -1 to 1
+  near: false, // the pointer is close: eyes go big
+  // At the desk: which key each paw is on, how long it stays pressed, glowing keys.
+  desk: { left: null, right: null, leftDown: 0, rightDown: 0, leftAge: 0, rightAge: 0, lit: [], wheel: 0, idle: 0 },
+  nextHand: 'left', // the space bar is pressed by whichever thumb is free
+  breakNag: 0,
 };
 
-let prefs = { pets: [{ petName: 'Mochi', species: 'puppy', coat: 'cream', accessory: 'none', accent: 'red' }], roam: true, chase: true, doomHealth: true, allScreens: true, claudeNotes: true, hideIdle: false };
+let prefs = { pets: [{ petName: 'Mochi', species: 'puppy', coat: 'cream', accent: 'red' }], roam: true, chase: true, doomHealth: true, allScreens: true, claudeNotes: true, hideIdle: false };
 let health = { health: 100, scrolling: false };
+let focus = { phase: 'idle', endsAt: 0, total: 0 };
 const me = () => prefs.pets[PET] || prefs.pets[0];
 const speak = () => A.speak(me().species);
 const word = () => (Art.SPECIES[me().species] || Art.SPECIES.puppy).word;
@@ -270,6 +284,18 @@ function update() {
         say('text', 2.5, mood() === 'sick' ? 'i feel sick...' : mood() === 'sad' ? 'please stop...' : 'not again...');
       }
       break;
+    case 'desk':
+      atDesk();
+      break;
+    case 'dream':
+      // Sitting up, staring into the distance. Goes to sleep if you stay away.
+      if (--pet.timer <= 0) setState('sleep', secs(30, 60));
+      break;
+    case 'break':
+      // Napping in the basket until the break is over. main.js ends it.
+      if (pet.tick % (12 * FPS) === 0) say('text', 4, BREAK_IDEAS[Math.floor(Math.random() * BREAK_IDEAS.length)]);
+      if (pet.breakNag > 0) pet.breakNag--;
+      break;
     case 'leave':
       pet.x += RUN_SPEED * pet.dir;
       if ((pet.dir < 0 && pet.x + W / 2 + 40 < pet.exitX) || (pet.dir > 0 && pet.x + W / 2 - 40 > pet.exitX)) hide();
@@ -277,6 +303,120 @@ function update() {
   }
 
   desk.move(pet.x, pet.y);
+  if (prefs.eyes && pet.tick % 4 === 0) watchPointer();
+  if (pet.tick % (5 * FPS) === 0) checkIdle();
+}
+
+// ---------- typing along ----------
+// main.js sends where on the keyboard you pressed ({ row, col }), or that you
+// used the mouse. The pet sits at its own little desk and copies you.
+const DESK_FROM = ['sit', 'walk', 'stretch', 'play', 'chase', 'desk', 'dream', 'sleep'];
+const LEFT_COLS = 6; // columns 0-5 are the left hand
+
+function onInput(kind, data) {
+  if (!prefs.typing) return;
+  if (pet.state === 'break') {
+    // Working through the break: the pet opens one eye and says so, now and then.
+    if (pet.breakNag === 0) { pet.breakNag = 20 * FPS; say('text', 2, 'break time!'); }
+    return;
+  }
+  if (!DESK_FROM.includes(pet.state)) return;
+  if (pet.state === 'sleep') { say('alert', 0.6); A.mrrp(); }
+  if (pet.state !== 'desk') {
+    pet.desk.lit = [];
+    pet.bubble = null;
+    setState('desk');
+  }
+  const d = pet.desk;
+  d.idle = 0;
+  if (kind === 'key') {
+    let hand = data.col < LEFT_COLS ? 'left' : 'right';
+    if (data.row === 4) { hand = pet.nextHand; pet.nextHand = hand === 'left' ? 'right' : 'left'; }
+    d[hand] = data;
+    d[hand + 'Down'] = 3;
+    d[hand + 'Age'] = 0;
+    d.lit = d.lit.filter((l) => l.row !== data.row || l.col !== data.col);
+    d.lit.push({ row: data.row, col: data.col, a: 1 });
+    if (prefs.keySounds && PET === 0) A.tap(data.row === 4);
+    return;
+  }
+  // Mouse: the right paw goes to the mouse, unless it's busy typing.
+  if (d.right && d.right !== 'mouse' && d.rightAge < FPS) return;
+  d.right = 'mouse';
+  d.rightAge = 0;
+  if (kind === 'click') d.rightDown = 3;
+  if (kind === 'scroll') d.wheel = 4;
+}
+
+function atDesk() {
+  const d = pet.desk;
+  for (const l of d.lit) l.a -= 0.07;
+  d.lit = d.lit.filter((l) => l.a > 0);
+  for (const h of ['left', 'right']) {
+    if (d[h + 'Down'] > 0) d[h + 'Down']--;
+    d[h + 'Age']++;
+    // A paw goes back to resting after a second off the keys (the mouse hand stays longer).
+    if (d[h] && d[h + 'Age'] > (d[h] === 'mouse' ? 4 : 1) * FPS) d[h] = null;
+  }
+  if (d.wheel > 0) d.wheel--;
+  // Stop typing along a while after you do.
+  if (++d.idle > 8 * FPS) setState('sit', secs(2, 4));
+}
+
+// ---------- eyes ----------
+let lookAsk = false;
+function watchPointer() {
+  if (lookAsk || ['hidden', 'sleep', 'break'].includes(pet.state)) return;
+  lookAsk = true;
+  desk.cursor().then((p) => {
+    lookAsk = false;
+    const dir = pet.state === 'desk' ? 1 : pet.dir;
+    const hx = pet.x + pet.head.x * S;
+    const hy = pet.y + pet.head.y * S;
+    const dx = p.x - hx;
+    const dy = p.y - hy;
+    const clamp = (v) => Math.max(-1, Math.min(1, v));
+    pet.look = { x: clamp(dx / 160) * dir, y: clamp(dy / 160) };
+    pet.near = Math.hypot(dx, dy) < 110 * S;
+  });
+}
+
+// ---------- idle: daydreams and dozing ----------
+let idleAsk = false;
+function checkIdle() {
+  if (idleAsk) return;
+  idleAsk = true;
+  desk.idle().then((sec) => {
+    idleAsk = false;
+    if (pet.state === 'dream' && sec < 5) { setState('sit', secs(2, 4)); return; }
+    if (pet.state === 'sit' && sec >= 60 && mood() !== 'sick') setState('dream', secs(40, 90));
+  });
+}
+
+// ---------- focus timer ----------
+const BREAK_IDEAS = ['stretch your legs', 'drink some water', 'look out a window', 'roll your shoulders', 'rest your eyes', 'get a snack'];
+
+function onFocus(f) {
+  const was = focus.phase;
+  focus = { phase: f.phase, endsAt: Date.now() + f.left * 1000, total: f.total };
+  if (!prefs.focus) return;
+  const free = !['hidden', 'leave', 'notify', 'held'].includes(pet.state);
+  if (f.phase === 'focus' && was !== 'focus' && free) {
+    say('text', 2, "let's focus!");
+    speak();
+  }
+  if (f.phase === 'break' && free) {
+    A.chime(false);
+    pet.onArrive = null;
+    pet.bubble = null;
+    setState('break');
+    say('text', 3, 'nap time. you too!');
+  }
+  if (f.phase === 'idle' && pet.state === 'break') {
+    A.chime(true);
+    setState('stretch', secs(1.4, 2));
+    say('text', 2.5, 'back to it?');
+  }
 }
 
 // Run after the mouse pointer and pounce when it gets there.
@@ -388,10 +528,11 @@ function onHealth(h) {
   const was = health.scrolling;
   health = h;
   if (!prefs.doomHealth) return;
-  const busy = ['hidden', 'leave', 'notify', 'held'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
+  const busy = ['hidden', 'leave', 'notify', 'held', 'break'].includes(pet.state) || (pet.state === 'run' && pet.notes.length);
   if (h.scrolling && !was && !busy) {
-    // Come and sit by you looking sad.
-    say('alert', 0.8);
+    // Come and sit by you looking sad. In the middle of a focus session, it's cross too.
+    if (focus.phase === 'focus') say('text', 2, 'focus!');
+    else say('alert', 0.8);
     runToYou(() => {
       faceCursor();
       A.whimper();
@@ -497,6 +638,8 @@ function patted() {
   if (pet.state === 'notify' || (pet.state === 'run' && pet.notes.length)) { acknowledge(); return; }
   if (pet.state === 'sleep' || pet.state === 'lie') { wake(); return; }
   if (pet.state === 'watch') { say('text', 2, 'close it?'); A.whimper(); return; }
+  if (pet.state === 'break') { say('heart', 1.4); A.purr(1.4); return; }
+  if (pet.state === 'dream') { say('alert', 0.6); setState('sit', secs(2, 4)); return; }
   if (Math.random() < 0.5) { say('heart', 1.6); A.purr(1.6); }
   else { say('meow'); speak(); }
   if (['walk', 'chase', 'play'].includes(pet.state)) setState('sit', secs(2, 4));
@@ -507,18 +650,28 @@ const POSES = {
   walk: 'walk', run: 'run', chase: 'run', leave: 'run',
   sit: 'sit', notify: 'sit', watch: 'sit', play: 'play',
   sleep: 'sleep', lie: 'lie', fall: 'jump', stretch: 'stretch', held: 'held',
+  desk: 'desk', dream: 'sit', break: 'sleep',
 };
 
 function drawPet() {
-  const look = me();
+  const appearance = me();
   let eyes;
   const t = pet.tick;
-  if (pet.state === 'notify' || pet.listen > 0) eyes = 'wide';
-  else if (['sit', 'walk', 'watch'].includes(pet.state) && mood() !== 'sick' && t % 120 < 4) eyes = 'shut';
+  let look = prefs.eyes ? pet.look : null;
+  if (pet.state === 'dream') { eyes = 'open'; look = { x: 0.2, y: -1 }; }
+  else if (['sit', 'walk', 'watch', 'desk'].includes(pet.state) && mood() !== 'sick' && t % 120 < 4) eyes = 'shut';
+  else if (pet.state === 'notify' || pet.listen > 0 || (prefs.eyes && pet.near && mood() !== 'sick')) eyes = 'wide';
   else if (pet.state === 'play' || pet.state === 'chase') eyes = mood() === 'happy' ? 'wide' : undefined;
+  const d = pet.desk;
   const r = Art.draw(ctx, {
-    x: W / 2,
-    y: GROUND,
+    x: pet.state === 'desk' ? DW / 2 - 8 : DW / 2, // leave room for the mouse
+    y: DG,
+    look,
+    basket: pet.state === 'break',
+    desk: {
+      left: d.left, right: d.right, leftDown: d.leftDown > 0, rightDown: d.rightDown > 0,
+      lit: d.lit, wheel: d.wheel > 0 ? (d.wheel % 2) + 1 : 0,
+    },
     dir: pet.dir,
     t,
     pose: POSES[pet.state] || 'stand',
@@ -526,9 +679,9 @@ function drawPet() {
     eyes,
     twitch: pet.twitch > 0 && t % 4 < 2,
     mouth: pet.bubble && pet.bubble.kind === 'meow' ? 'open' : undefined,
-    ...look,
+    ...appearance,
   });
-  pet.head = { x: r.headX, top: r.top };
+  pet.head = { x: r.headX, y: r.headY, top: r.top };
 }
 
 const FONT = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -592,7 +745,7 @@ function drawNote(bottom) {
   if (sub.length > 16) sub = sub.slice(0, 15) + '.';
   ctx.font = FONT;
   const bw = Math.max(ctx.measureText(top).width, ctx.measureText(sub).width) + 14;
-  const bx = Math.max(2, Math.min(W - bw - 2, pet.head.x - bw / 2));
+  const bx = Math.max(2, Math.min(DW - bw - 2, pet.head.x - bw / 2));
   const by = bottom - 38 + (Math.floor(pet.tick / 15) % 2);
   roundBox(bx, by, bw, 34, done ? '#fffaf0' : '#fff1c9');
   ctx.fillStyle = '#4a3428';
@@ -616,7 +769,18 @@ function drawHeart(cx, cy, r) {
 function drawBubble(bottom) {
   if (pet.state === 'notify' || (pet.state === 'run' && pet.notes.length)) { drawNote(bottom); return; }
   const hx = pet.head.x;
-  if (pet.state === 'sleep') {
+  if (pet.state === 'dream' && !pet.bubble) {
+    // A thought cloud with three dots drifting in.
+    const n = Math.floor(pet.tick / 20) % 4;
+    const cx = hx + 16;
+    const cy = bottom - 14;
+    roundBox(cx - 15, cy - 9, 30, 17, '#fffaf0');
+    ctx.fillStyle = '#4a3428';
+    for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(cx - 7 + i * 7, cy - 0.5, 1.8, 0, Math.PI * 2); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(cx - 12, cy + 12, 2.6, 0, Math.PI * 2); ctx.fillStyle = '#fffaf0'; ctx.fill(); ctx.strokeStyle = '#4a3428'; ctx.lineWidth = 1.4; ctx.stroke();
+    return;
+  }
+  if ((pet.state === 'sleep' || pet.state === 'break') && !pet.bubble) {
     ctx.fillStyle = '#4a3428';
     const phase = (pet.tick % 60) / 60;
     ctx.globalAlpha = 1 - phase * 0.6;
@@ -652,18 +816,50 @@ function drawBubble(bottom) {
   const text = pet.bubble.kind === 'meow' ? word() : pet.bubble.kind === 'text' ? pet.bubble.text : '!';
   ctx.font = FONT;
   const bw = ctx.measureText(text).width + 14;
-  const bx = Math.max(2, Math.min(W - bw - 2, hx - bw / 2));
+  const bx = Math.max(2, Math.min(DW - bw - 2, hx - bw / 2));
   const by = bottom - 26;
   roundBox(bx, by, bw, 21, '#fffaf0');
   ctx.fillStyle = '#4a3428';
   ctx.fillText(text, bx + 7, by + 15);
 }
 
+// The focus clock: a little pill with the time left and a filling bar.
+function drawClock(top) {
+  const left = Math.max(0, Math.round((focus.endsAt - Date.now()) / 1000));
+  const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const bw = ctx.measureText(text).width + 22;
+  const x = Math.round(Math.max(2, Math.min(DW - bw - 2, pet.head.x - bw / 2)));
+  const y = top - 17;
+  roundBox(x, y, bw, 15, '#fffaf0');
+  const done = focus.total ? 1 - left / focus.total : 0;
+  ctx.fillStyle = 'rgba(92,184,122,0.35)';
+  ctx.beginPath();
+  ctx.roundRect(x + 1.5, y + 1.5, (bw - 3) * done, 12, 6);
+  ctx.fill();
+  // A tiny clock face.
+  ctx.strokeStyle = '#4a3428';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(x + 8.5, y + 7.5, 3.6, 0, Math.PI * 2);
+  ctx.moveTo(x + 8.5, y + 7.5);
+  ctx.lineTo(x + 8.5, y + 5);
+  ctx.moveTo(x + 8.5, y + 7.5);
+  ctx.lineTo(x + 10.3, y + 7.5);
+  ctx.stroke();
+  ctx.fillStyle = '#4a3428';
+  ctx.fillText(text, x + 15, y + 11.5);
+  return y;
+}
+
 function draw() {
-  ctx.clearRect(0, 0, W, H);
+  ctx.clearRect(0, 0, DW, DH);
+  // A solid green box behind the pet, for keying it out in OBS.
+  if (prefs.greenScreen) { ctx.fillStyle = '#00ff00'; ctx.fillRect(0, 0, DW, DH); }
   drawPet();
   let bottom = pet.head.top;
   if (showBar()) bottom = drawHealth(bottom) - 2;
+  if (prefs.focus && focus.phase === 'focus' && pet.state !== 'notify') bottom = drawClock(bottom) - 2;
   drawBubble(bottom);
 }
 
@@ -688,6 +884,7 @@ let hovering = false;
 let drag = null;
 
 function opaqueAt(x, y) {
+  if (prefs.locked) return false; // locked: never catch the mouse
   if (x < 0 || y < 0 || x >= W || y >= H) return false;
   return ctx.getImageData(Math.floor(x * DPR), Math.floor(y * DPR), 1, 1).data[3] > 0;
 }
@@ -739,6 +936,8 @@ canvas.addEventListener('pointerup', () => {
 // ---------- commands from the tray menu and the other pet ----------
 desk.onClaude((note) => { if (PET === 0) claudeNote(note); });
 desk.onHealth(onHealth);
+desk.onInput(onInput);
+desk.onFocus(onFocus);
 
 desk.onCommand(async (cmd, arg) => {
   if (cmd === 'screens-changed') { await loadDisplays(); updateArea(); return; }
@@ -775,6 +974,9 @@ async function applySettings(s) {
     if (pet.state === 'notify' || pet.state === 'run') setState('sit', secs(2, 4));
   }
   if (!s.doomHealth && pet.state === 'watch') setState('sit', secs(2, 4));
+  if (!s.typing && pet.state === 'desk') setState('sit', secs(2, 4));
+  if (!s.focus && pet.state === 'break') setState('sit', secs(2, 4));
+  if (s.locked) setHover(false);
   // Wandering switched off: drop back down to the bottom.
   if (wasRoaming && !s.roam && !['hidden', 'leave', 'held'].includes(pet.state)) {
     pet.vy = 0;
@@ -799,6 +1001,8 @@ desk.onSettings(applySettings);
   updateArea();
   pet.y = floorY();
   health = await desk.getHealth();
+  const f = await desk.getFocus();
+  focus = { phase: f.phase, endsAt: Date.now() + f.left * 1000, total: f.total };
   await applySettings(await desk.getSettings());
   if (hiding()) hide();
   setInterval(() => {

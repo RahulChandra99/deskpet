@@ -22,6 +22,48 @@
     busyUntil = Math.max(busyUntil, performance.now() + seconds * 1000 + 300);
   }
 
+  // A soft key tap: a very short filtered click, quiet enough to sit under real typing.
+  let noise = null;
+  function tap(space) {
+    if (muted) return;
+    const a = ac();
+    if (!noise) {
+      noise = a.createBuffer(1, Math.round(a.sampleRate * 0.03), a.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+    }
+    const src = a.createBufferSource();
+    src.buffer = noise;
+    src.playbackRate.value = (space ? 0.7 : 1) * (0.9 + Math.random() * 0.2);
+    const f = a.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = space ? 1400 : 2600;
+    f.Q.value = 1.2;
+    src.connect(f).connect(out(0.09));
+    src.start();
+  }
+
+  // Two soft notes: focus over, or break over.
+  function chime(up = true) {
+    if (muted) return;
+    const a = ac();
+    const notes = up ? [660, 880] : [880, 660];
+    notes.forEach((hz, i) => {
+      const t = a.currentTime + i * 0.18;
+      const o = a.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = hz;
+      const g = a.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + 0.65);
+    });
+    markBusy(1);
+  }
+
   // A sad little whine: a soft tone that slides down, with a wobble.
   function whimper() {
     if (muted) return;
@@ -307,6 +349,8 @@
     mrrp,
     purr,
     whimper,
+    tap,
+    chime,
     mic,
     setMuted: (m) => { muted = m; },
   };

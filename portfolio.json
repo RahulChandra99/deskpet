@@ -3,11 +3,11 @@
   "items": [
     {
       "title": "DeskPet",
-      "summary": "Two desktop pets that wander your Mac or Windows screens, get ill when you doomscroll and tell you when Claude Code is done.",
+      "summary": "A desktop pet for Mac and Windows that types along with you, runs a focus timer, gets ill when you doomscroll and tells you when Claude Code is done.",
       "highlights": [
-        "Doomscroll health: browser tab checks drain the pets' health, and they visibly recover when you stop",
-        "All art drawn in code with canvas curves, with nine poses and moods for four animals",
-        "Claude Code hooks bring a pet over when a session finishes or needs permission"
+        "Types along with you through a global keyboard hook that only ever passes a grid position, never a key",
+        "Doomscroll health and a focus timer with streaks, so the pet visibly suffers or naps depending on what you do",
+        "All art drawn in code with canvas curves: four animals, 13 coats, hats, glasses and a front-facing desk pose"
       ],
       "tags": [
         "Electron",

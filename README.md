@@ -1,10 +1,10 @@
 # DeskPet
 
-A pet that lives on your desktop: Mochi the puppy by default, or a cat, bunny or fox. It wanders anywhere on your screens, naps, stretches, bats at things and chases your mouse pointer. Turn on Bring a second pet and Biscuit the cat joins, and now and then the two go and play together. Click one to pat it. Drag it somewhere and it stays there. It runs on macOS and Windows from one Electron codebase.
+A pet that lives on your desktop: Mochi the puppy by default, or a cat, bunny or fox. It wanders anywhere on your screens, naps, stretches, bats at things and chases your mouse pointer. Turn on Bring a second pet and Biscuit the cat joins, and now and then the two go and play together. Click one to pat it. Drag it somewhere and it stays there. Start typing and it sits down at its own little keyboard and types along with you. It also runs a focus timer, naps in a basket on your breaks and keeps a streak. It runs on macOS and Windows from one Electron codebase.
 
 ![Mochi and Biscuit looking sad while their health drops](docs/screenshot.png)
 
-The idea came from a reel of a desktop cat that stops you doomscrolling. Here it works like a Tamagotchi. Doomscrolling makes your pets ill, and staying off it brings them back.
+The idea came from a reel of a desktop cat that stops you doomscrolling. Here it works like a Tamagotchi. Doomscrolling makes your pets ill, and staying off it brings them back. Typing along, the focus timer, eyes that follow the pointer and daydreaming came from two paid desktop cats, LittleOne and MokaTaps. I took the ideas, not their art or code. Everything here is drawn and written from scratch.
 
 ## Run it
 
@@ -29,15 +29,19 @@ For Windows, run `npm run dist:win` on a Windows machine to get an installer. I 
 
 ## Make it yours
 
-Pick **Customise...** in the menu. With two pets there's a tab for each. There are four animals (puppy, cat, bunny and fox), each with its own ears, tail, face and voice. A puppy barks, a cat meows, a bunny boops and a fox yips. You also get seven coat colours, an accessory (bow, collar with a bell, or flower) in five colours, and a name. Changes show up on your desktop as you make them, and the menu bar icon is your first pet's face.
+Pick **Customise...** in the menu. With two pets there's a tab for each. There are four animals (puppy, cat, bunny and fox), each with its own ears, tail, face and voice. A puppy barks, a cat meows, a bunny boops and a fox yips. There are 13 coats, including patterned ones (tuxedo, Siamese points, two tabbies, calico and tortoiseshell). There's one slot each for the head (bow, flower, beanie, party hat, crown), the face (glasses, shades) and the neck (collar, scarf, bandana), in five colours, plus a name. Changes show up on your desktop as you make them, and the menu bar icon is your first pet's face.
 
-All the art is drawn in code in `src/art.js`, with canvas ellipses, curves and gradients and no image files. Each pose (walk, run, sit, play, sleep, lie, jump, stretch, held) is a set of positions for the body, head, legs and tail. The head draws its own ears, face and accessory, so a new animal is mostly a new head and tail.
+All the art is drawn in code in `src/art.js`, with canvas ellipses, curves and gradients and no image files. Each pose (walk, run, sit, play, sleep, lie, jump, stretch, held, and the front-facing desk pose) is a set of positions for the body, head, legs and tail. The head draws its own ears, face and accessory, so a new animal is mostly a new head and tail.
 
 ## Menu
 
 Every feature has its own switch in the menu, and these all start on:
 
 - Tell me when Claude is done
+- Type along with me
+- Key sounds
+- Eyes follow the mouse
+- Focus timer
 - Doomscroll health
 - Wander anywhere (off keeps them walking along the bottom of the screen)
 - Chase the mouse
@@ -45,9 +49,29 @@ Every feature has its own switch in the menu, and these all start on:
 - Sounds
 - Listen to mic
 
-Bring a second pet starts off. Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also shows your pets' health, and has Take a nap, Call them here, Open at login and Quit. Your choices are saved between launches.
+Bring a second pet starts off. Under those is Hide until Claude needs me, which only works while Claude notifications are on. The menu also shows your pets' health, and has the focus controls, Take a nap, Call them here, Lock in place (Cmd+Option+L, or Ctrl+Alt+L on Windows, lets every click pass straight through), Size, Opacity, Green screen (a solid green box behind the pet, for keying it out in OBS), Open at login and Quit. Your choices are saved between launches.
 
 Adding a feature means adding one line to `FEATURES` at the top of `src/main.js`, then checking `settings.<key>` wherever the feature runs.
+
+## Types along with you
+
+Start typing anywhere and your pet stops what it's doing, turns to face you and sits behind a tiny keyboard and mouse. Each key you press, its paw presses the same spot, left hand for the left half and right hand for the right, thumbs taking turns on the space bar. That key lights up in your accent colour. Use the mouse and its right paw moves over to its own mouse, and the wheel flicks when you scroll. Eight seconds after you stop it gets up again. Key sounds adds a soft click per key.
+
+It uses a global keyboard and mouse hook ([uiohook-napi](https://github.com/SnosMe/uiohook-napi), prebuilt for Mac and Windows). On a Mac that needs DeskPet ticked under System Settings > Privacy & Security > Accessibility. DeskPet asks on first launch and starts typing along as soon as you allow it.
+
+What it does with your keys is the part to be careful about, so `src/input.js` is short. A key code goes in, a position on a 12-column grid comes out, and the code is dropped. Only that position, never a key name, goes to the pet window. Nothing is stored or logged, and the debug log only says whether the hook started.
+
+## Eyes, daydreams and naps
+
+The pets' eyes follow your mouse pointer, and go big and round when it gets close. Leave the computer alone for a minute and a sitting pet sits up and stares into the distance with a thought cloud. Stay away longer and it falls asleep. Coloured eyes (black, tuxedo, Siamese, tortie) get proper pupils.
+
+## Focus timer and stats
+
+Pick **Start focus** in the menu. Your pet shows a little clock over its head, and on a Mac the time left sits next to the menu bar icon. Doomscrolling during focus drains health twice as fast, and the pet comes over and says so. When it's done you get a chime and a notification, and the pet curls up in a basket for your break, suggesting things to do with it ("drink some water", "look out a window"). Type during the break and it'll remind you it's break time. After the break it stretches and asks if you're ready to go again.
+
+Focus and break lengths are in **Focus settings**. **Stats...** shows your streak (days in a row you hit your daily focus goal), today's focus and doomscrolling minutes, and the last seven days as bars against your goal. Only per-day minute totals are kept, for about two months.
+
+`DESKPET_FAST_FOCUS=1 npm start` makes a minute last one second and starts a focus session right away, so a whole cycle takes half a minute.
 
 ## Doomscroll health
 
@@ -103,6 +127,6 @@ They also listen to your mic level (not the words). Talk and they stop, turn tow
 
 ## How it works
 
-Each pet has its own 150x170 window, and the whole window moves as the pet goes about. It's transparent, frameless and pinned above other windows. It ignores the mouse everywhere except over the pet's own pixels, so clicks on the empty corners go through to whatever's underneath. The pet's behaviour is a small state machine in `src/renderer.js` running 30 times a second. The two pets know nothing about each other. `src/main.js` notices when both are idle and sends the second one over to visit.
+Each pet has its own 150x170 window (scaled by Size), and the whole window moves as the pet goes about. It's transparent, frameless and pinned above other windows. It ignores the mouse everywhere except over the pet's own pixels, so clicks on the empty corners go through to whatever's underneath. The pet's behaviour is a small state machine in `src/renderer.js` running 30 times a second. The two pets know nothing about each other. `src/main.js` notices when both are idle and sends the second one over to visit.
 
 Built with Claude Code. See `NOTES-AI.md` for what it got wrong.

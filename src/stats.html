@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Stats</title>
+  <style>
+    :root { --bg: #fbf6ee; --card: #fff; --ink: #3a2a22; --muted: #8a7a6e; --line: #eadfce; --focus: #5cb87a; --doom: #e5867f; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; user-select: none; }
+    main { padding: 18px 20px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .card { background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .card b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+    .card span { color: var(--muted); font-size: 12px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
+    .chart { background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 12px 12px 8px; }
+    .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 120px; align-items: end; position: relative; }
+    .bar { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; height: 100%; }
+    .bar i { display: block; border-radius: 4px 4px 2px 2px; min-height: 0; }
+    .bar .f { background: var(--focus); }
+    .bar .d { background: var(--doom); }
+    .goal { position: absolute; left: 0; right: 0; border-top: 2px dashed #c9b9a4; pointer-events: none; }
+    .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 6px; text-align: center; color: var(--muted); font-size: 11px; }
+    .days .today { color: var(--ink); font-weight: 600; }
+    .key { display: flex; gap: 14px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+    label { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+    select { font: inherit; padding: 4px 6px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+    footer { margin-top: 16px; display: flex; justify-content: flex-end; }
+    footer button { padding: 8px 18px; border: 0; border-radius: 10px; background: var(--ink); color: #fff; font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="cards">
+      <div class="card"><b id="streak">0</b><span>day streak</span></div>
+      <div class="card"><b id="today">0m</b><span>focus today</span></div>
+      <div class="card"><b id="doom">0m</b><span>scrolling today</span></div>
+    </div>
+    <h2>Last 7 days</h2>
+    <div class="chart">
+      <div class="bars" id="bars"></div>
+      <div class="days" id="days"></div>
+      <div class="key"><span><i style="background:var(--focus)"></i>Focus</span><span><i style="background:var(--doom)"></i>Doomscrolling</span><span>- - Daily goal</span></div>
+    </div>
+    <h2>Settings</h2>
+    <label>Daily focus goal <select id="dailyGoal"></select></label>
+    <label>Focus length <select id="focusMinutes"></select></label>
+    <label>Break length <select id="breakMinutes"></select></label>
+    <footer><button id="done">Done</button></footer>
+  </main>
+  <script src="stats.js"></script>
+</body>
+</html>
