@@ -72,6 +72,16 @@ async function micAllowed() {
   return systemPreferences.askForMediaAccess('microphone');
 }
 
+// One settings folder whether it runs from source (npm start) or as DeskPet.app.
+app.setName('DeskPet');
+app.setPath('userData', path.join(app.getPath('appData'), 'DeskPet'));
+// Carry settings over from before the rename to DeskPet.
+const oldSettings = path.join(app.getPath('appData'), 'desk-cat', 'settings.json');
+if (!fs.existsSync(settingsFile()) && fs.existsSync(oldSettings)) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.copyFileSync(oldSettings, settingsFile());
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function createWindow() {
@@ -101,26 +111,25 @@ function createWindow() {
   if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Start click-through; the renderer turns it off while the mouse is over the cat.
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.loadFile(path.join(__dirname, 'index.html'), process.env.DESKCAT_DEBUG ? { query: { debug: '1' } } : {});
-  // DESKCAT_DEBUG=1 npm start prints the renderer's console (mic levels) to the terminal.
-  if (process.env.DESKCAT_DEBUG) win.webContents.on('console-message', (e) => console.log('[cat]', e.message));
+  win.loadFile(path.join(__dirname, 'index.html'), process.env.DESKPET_DEBUG ? { query: { debug: '1' } } : {});
+  // DESKPET_DEBUG=1 npm start prints the renderer's console (mic levels) to the terminal.
+  if (process.env.DESKPET_DEBUG) win.webContents.on('console-message', (e) => console.log('[cat]', e.message));
 }
 
 // Tray icon: the cat's face drawn from the sprite at 2x.
 // Tray icon: your pet's face, drawn from its sprite at 2x for sharp Retina menus.
 function trayIcon() {
-  const sp = Sprites.SPECIES[settings.species] || Sprites.SPECIES.cat;
-  const rows = Sprites.build({ species: settings.species, legs: 'loaf', accessory: settings.accessory });
+  const rows = Sprites.face({ species: settings.species, accessory: settings.accessory });
   const pal = Sprites.palette(settings.coat, settings.accent);
   const size = 36; // 18pt at scale factor 2
-  const headRows = sp.ears + 9;
+  const headRows = rows.length;
   const scale = headRows * 2 > size ? 1 : 2;
   const top = Math.round((size - headRows * scale) / 2);
   const left = Math.round((size - Sprites.HEAD_W * scale) / 2);
   const buf = Buffer.alloc(size * size * 4);
   for (let r = 0; r < headRows; r++) {
     for (let c = 0; c < Sprites.HEAD_W; c++) {
-      const ch = rows[r + 1][c + Sprites.HEAD_X]; // +1: loaf frames sit a row lower
+      const ch = rows[r][c];
       if (ch === '.') continue;
       const [R, G, B] = [1, 3, 5].map((i) => parseInt(pal[ch].slice(i, i + 2), 16));
       for (let dy = 0; dy < scale; dy++) {
@@ -196,7 +205,7 @@ function buildMenu() {
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
     },
     { type: 'separator' },
-    { label: 'Quit DeskCat', click: () => app.quit() },
+    { label: 'Quit DeskPet', click: () => app.quit() },
   ]);
 }
 
@@ -217,9 +226,9 @@ ipcMain.handle('position', () => {
 
 ipcMain.handle('displays', () => {
   const areas = screen.getAllDisplays().map((d) => d.workArea);
-  // DESKCAT_FAKE_SCREENS=1 splits one screen into two with different floors,
+  // DESKPET_FAKE_SCREENS=1 splits one screen into two with different floors,
   // for testing the walk between monitors without a second monitor.
-  if (process.env.DESKCAT_FAKE_SCREENS && areas.length === 1) {
+  if (process.env.DESKPET_FAKE_SCREENS && areas.length === 1) {
     const a = areas[0];
     const half = Math.floor(a.width / 2);
     return [
@@ -316,11 +325,16 @@ app.whenReady().then(async () => {
   // The cat's page is the only thing we load, so it may use the mic and nothing else.
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media');
-  if (settings.listen && !(await micAllowed())) settings.listen = false;
+  // Start everything before asking about the mic. On first launch macOS shows a
+  // prompt and askForMediaAccess waits for it, so asking first left the pet
+  // and the Claude listener dead until someone clicked Allow.
+  const askMic = settings.listen && isMac && systemPreferences.getMediaAccessStatus('microphone') !== 'granted';
+  if (askMic) settings.listen = false; // paused in memory only, not saved
   createWindow();
   createTray();
   startHookServer();
-  if (process.env.DESKCAT_CUSTOMISE) openCustomise(); // for testing without clicking the tray
+  if (askMic) setSetting('listen', await micAllowed());
+  if (process.env.DESKPET_CUSTOMISE) openCustomise(); // for testing without clicking the tray
   screen.on('display-metrics-changed', () => send('screens-changed'));
   screen.on('display-removed', () => send('screens-changed'));
   screen.on('display-added', () => send('screens-changed'));

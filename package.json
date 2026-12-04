@@ -1,16 +1,18 @@
 {
-  "name": "desk-cat",
+  "name": "deskpet",
   "version": "0.1.0",
-  "description": "A little pixel cat that lives on your desktop",
+  "description": "A little pixel pet that lives on your desktop",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
+    "icon": "electron scripts/make-icon.js",
+    "pack:mac": "electron-builder --mac --dir && codesign --force --deep --sign - dist/mac-arm64/DeskPet.app",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win"
   },
   "build": {
-    "appId": "com.rahulchandra.deskcat",
-    "productName": "DeskCat",
+    "appId": "com.rahulchandra.deskpet",
+    "productName": "DeskPet",
     "files": [
       "src/**/*"
     ],
@@ -18,8 +20,10 @@
       "target": "dmg",
       "extendInfo": {
         "LSUIElement": true,
-        "NSMicrophoneUsageDescription": "DeskCat listens to how loud the room is so the cat can react when you talk. Audio never leaves your computer."
-      }
+        "NSMicrophoneUsageDescription": "DeskPet listens to how loud the room is so your pet can react when you talk. Audio never leaves your computer."
+      },
+      "identity": null,
+      "category": "public.app-category.entertainment"
     },
     "win": {
       "target": "nsis"

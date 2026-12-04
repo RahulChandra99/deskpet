@@ -249,9 +249,19 @@
     return rows;
   }
 
+  // Just the head (ears, face, accessory), cut out of a full frame. Used for
+  // the menu bar and app icons, where body bits under the chin would leak in.
+  function face({ species = 'cat', accessory = 'none' } = {}) {
+    const sp = SPECIES[species] || SPECIES.cat;
+    const rows = build({ species, accessory, legs: 'stepA' });
+    return rows.slice(0, sp.ears + 9).map((r, y) =>
+      [...r.slice(HEAD_X)].map((ch, x) => (sp.head[y][x] !== '.' || ch === 'a' || ch === 'y' ? ch : '.')).join('')
+    );
+  }
+
   const HEART = ['.oo.oo.', 'oppoppo', 'opppppo', '.opppo.', '..opo..', '...o...'];
 
-  const api = { WIDTH, HEAD_X, HEAD_W, SPECIES, COATS, ACCENTS, ACCESSORIES, palette, build, HEART };
+  const api = { WIDTH, HEAD_X, HEAD_W, SPECIES, COATS, ACCENTS, ACCESSORIES, palette, build, face, HEART };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sprites = api;
 })(this);

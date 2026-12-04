@@ -185,7 +185,7 @@ function update() {
 }
 
 // ---------- Claude Code notes ----------
-// cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'desk-cat' }].
+// cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'deskpet' }].
 cat.notes = [];
 let prefs = { hideIdle: false, claudeNotes: true, allScreens: true, species: 'cat', coat: 'cream', accessory: 'none', accent: 'red', petName: 'Mochi' };
 // Hiding only makes sense while the cat has Claude news to come out for.

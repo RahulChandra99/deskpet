@@ -1,8 +1,8 @@
-# DeskCat
+# DeskPet
 
 A small pixel pet that lives on your desktop: a cat by default, or a puppy, bunny or fox. It walks along the top of the Dock (or the Windows taskbar), sits, naps, and wanders off again. Click it to pet it. Drag it somewhere and let go and it drops back down. It runs on macOS and Windows from one Electron codebase.
 
-![DeskCat napping above the Dock](docs/screenshot.png)
+![DeskPet napping above the Dock](docs/screenshot.png)
 
 The idea came from a reel of a desktop cat that stops you doomscrolling. That part isn't built yet. Right now it's just the cat, with sound and hearing.
 
@@ -14,6 +14,18 @@ npm start
 ```
 
 Look for the cat's face in the menu bar (Mac) or system tray (Windows).
+
+## Build the app
+
+`npm start` is fine for hacking on it, but Open at login and the mic prompt only behave properly in a real app.
+
+```bash
+npm run pack:mac
+```
+
+That makes `dist/mac-arm64/DeskPet.app`, signed ad hoc so macOS will run it on this Mac. Drag it into Applications. `npm run dist:mac` makes a .dmg instead.
+
+For Windows, run `npm run dist:win` on a Windows machine to get an installer. I haven't tested the Windows build yet.
 
 ## Make it yours
 
@@ -38,7 +50,7 @@ Adding a feature means adding one line to `FEATURES` at the top of `src/main.js`
 
 The cat walks across all your screens. At the edge of one it carries straight on to the next, and if that screen's floor is higher or lower (different sizes, or a Dock on only one) it hops up or drops down and keeps walking. It only turns around at the outer edges. On a Mac it also shows on every Space and over full-screen apps.
 
-`DESKCAT_FAKE_SCREENS=1 npm start` splits a single screen into two with different floors, so you can test this without a second monitor.
+`DESKPET_FAKE_SCREENS=1 npm start` splits a single screen into two with different floors, so you can test this without a second monitor.
 
 ## Tells you when Claude Code is done
 
@@ -70,7 +82,7 @@ The cat meows, purrs when you pet it and gives a little "mrrp" when it wakes up.
 
 It also listens to your mic level (not the words). Talk and it stops, turns toward your mouse pointer and opens its eyes wide. Talk near it while it's asleep and its ear flicks, and if you keep going it wakes up. A clap or a bang makes it jump. It keeps a running guess of how loud the room normally is, so a fan or the AC doesn't count as talking, and it ignores the mic while it's making noise itself. Audio never leaves your computer. While listening is on, the Mac shows the orange mic dot.
 
-`DESKCAT_DEBUG=1 npm start` prints mic levels to the terminal, which helps when tuning the thresholds at the top of the hearing section in `src/renderer.js`.
+`DESKPET_DEBUG=1 npm start` prints mic levels to the terminal, which helps when tuning the thresholds at the top of the hearing section in `src/renderer.js`.
 
 To build an installer, run `npm run dist:mac` on a Mac or `npm run dist:win` on Windows.
 
