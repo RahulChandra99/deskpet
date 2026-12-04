@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, systemPreferences, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, systemPreferences, Notification, shell } = require('electron');
+const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const Sprites = require('./sprites');
@@ -12,7 +13,7 @@ let tray;
 let napping = false;
 
 // ---------- settings, saved between launches ----------
-const DEFAULTS = { sound: true, listen: true };
+const DEFAULTS = { sound: true, listen: true, hideIdle: false };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
 
@@ -104,6 +105,12 @@ function buildMenu() {
   return Menu.buildFromTemplate([
     { label: napping ? 'Wake up' : 'Take a nap', click: () => send(napping ? 'wake' : 'nap') },
     { label: 'Call cat here', click: () => send('come') },
+    {
+      label: 'Hide until Claude needs me',
+      type: 'checkbox',
+      checked: settings.hideIdle,
+      click: (i) => setSetting('hideIdle', i.checked),
+    },
     { type: 'separator' },
     { label: 'Sounds', type: 'checkbox', checked: settings.sound, click: (i) => setSetting('sound', i.checked) },
     {
@@ -166,6 +173,56 @@ ipcMain.on('click-through', (_e, on) => {
 
 ipcMain.handle('settings', () => settings);
 
+ipcMain.on('set-visible', (_e, on) => {
+  if (!win || win.isDestroyed()) return;
+  if (on) {
+    win.showInactive(); // don't steal focus from whatever you're typing in
+    win.setAlwaysOnTop(true, 'screen-saver');
+    if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } else win.hide();
+});
+
+// Clicking the cat while it's holding a Claude message brings the Claude app forward.
+ipcMain.on('focus-claude', () => {
+  shell.openExternal('claude://').catch(() => {});
+});
+
+// ---------- Claude Code hooks ----------
+// Claude Code's Stop and Notification hooks POST their JSON here (see README).
+// Only listens on 127.0.0.1, so nothing outside this computer can reach it.
+const HOOK_PORT = 47321;
+
+function hookToNote(body) {
+  const project = body.cwd ? path.basename(body.cwd) : 'Claude';
+  if (body.hook_event_name === 'Notification') return { kind: 'needs', project, message: body.message || '' };
+  if (body.hook_event_name === 'Stop') return { kind: 'done', project };
+  return null;
+}
+
+function startHookServer() {
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== '/claude') {
+      res.writeHead(404).end();
+      return;
+    }
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 256 * 1024) req.destroy(); // hook payloads are small
+    });
+    req.on('end', () => {
+      res.writeHead(204).end();
+      let body;
+      try { body = JSON.parse(raw); } catch { return; }
+      const note = hookToNote(body);
+      if (note && win && !win.isDestroyed()) win.webContents.send('claude', note);
+    });
+  });
+  server.on('error', (err) => console.warn(`Hook listener on port ${HOOK_PORT} failed: ${err.message}`));
+  server.listen(HOOK_PORT, '127.0.0.1');
+}
+
 ipcMain.on('mic-failed', () => {
   setSetting('listen', false);
   new Notification({
@@ -193,6 +250,7 @@ app.whenReady().then(async () => {
   if (settings.listen && !(await micAllowed())) settings.listen = false;
   createWindow();
   createTray();
+  startHookServer();
   screen.on('display-metrics-changed', () => send('screens-changed'));
   screen.on('display-removed', () => send('screens-changed'));
   screen.on('display-added', () => send('screens-changed'));

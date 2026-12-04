@@ -11,4 +11,7 @@ contextBridge.exposeInMainWorld('desk', {
   getSettings: () => ipcRenderer.invoke('settings'),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, s) => cb(s)),
   micFailed: () => ipcRenderer.send('mic-failed'),
+  setVisible: (on) => ipcRenderer.send('set-visible', on),
+  focusClaude: () => ipcRenderer.send('focus-claude'),
+  onClaude: (cb) => ipcRenderer.on('claude', (_e, note) => cb(note)),
 });

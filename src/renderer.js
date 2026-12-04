@@ -13,6 +13,7 @@ const SX = Math.round((canvas.width - SPR_W) / 2);
 const SY = canvas.height - SPR_H;
 const WALK_SPEED = 1.5;
 const GRAVITY = 1.2;
+const RUN_SPEED = 6;
 
 const cat = {
   x: 0, y: 0, w: 0, h: 0,
@@ -100,8 +101,10 @@ function say(kind, seconds = 1.5) {
 
 function update() {
   cat.tick++;
+  if (cat.state === 'hidden') return;
   if (cat.bubble && --cat.bubble.ttl <= 0) cat.bubble = null;
-  updateArea();
+  // While leaving, the cat walks off the edge on purpose, so don't re-pick its screen.
+  if (cat.state !== 'leave') updateArea();
   hearing();
 
   switch (cat.state) {
@@ -149,9 +152,104 @@ function update() {
       break;
     case 'held':
       break;
+    case 'run': {
+      // Dash over to where you are, then sit and hold up the note.
+      const dx = cat.runTo - cat.x;
+      cat.dir = dx < 0 ? -1 : 1;
+      if (Math.abs(dx) <= RUN_SPEED) {
+        cat.x = cat.runTo;
+        arrived();
+      } else cat.x += RUN_SPEED * cat.dir;
+      break;
+    }
+    case 'notify':
+      // Remind you now and then, but give up nagging after a few tries.
+      if (--cat.timer <= 0 && cat.nags < 3) {
+        cat.nags++;
+        cat.timer = 25 * FPS;
+        A.meow();
+      }
+      break;
+    case 'leave':
+      cat.x += RUN_SPEED * cat.dir;
+      if ((cat.dir < 0 && cat.x + cat.w - SX < cat.exitX) || (cat.dir > 0 && cat.x + SX > cat.exitX)) hide();
+      break;
   }
 
   desk.move(cat.x, cat.y);
+}
+
+// ---------- Claude Code notes ----------
+// cat.notes holds what's waiting for you, e.g. [{ kind: 'done', project: 'desk-cat' }].
+cat.notes = [];
+let prefs = { hideIdle: false };
+
+function hide() {
+  setState('hidden');
+  cat.bubble = null;
+  setHover(false);
+  desk.setVisible(false);
+}
+
+// Walk off whichever edge of this screen is closer.
+function goHide() {
+  const left = cat.area.x;
+  const right = cat.area.x + cat.area.width;
+  const cx = cat.x + cat.w / 2;
+  cat.dir = cx - left < right - cx ? -1 : 1;
+  cat.exitX = cat.dir < 0 ? left : right;
+  setState('leave');
+}
+
+// Pick the screen the mouse is on, and a spot on its floor under the mouse.
+async function spotNearYou() {
+  const p = await desk.cursor();
+  const above = displays.filter((a) => p.x >= a.x && p.x < a.x + a.width);
+  const area = nearest(above.length ? above : displays, p.x, p.y);
+  const lo = area.x - SX + 20;
+  const hi = area.x + area.width - cat.w + SX - 20;
+  return { area, p, x: Math.max(lo, Math.min(hi, p.x - cat.w / 2)) };
+}
+
+async function claudeNote(note) {
+  const same = cat.notes.find((n) => n.kind === note.kind && n.project === note.project);
+  if (!same) cat.notes.push(note);
+  if (cat.state === 'held') return; // you're already holding it
+  if (cat.state === 'notify') { A.mrrp(); return; }
+
+  const spot = await spotNearYou();
+  if (cat.state === 'hidden' || cat.state === 'leave' || spot.area !== cat.area) {
+    // Pop in from the edge of the screen you're on, nearest side first.
+    const fromLeft = spot.p.x - spot.area.x < spot.area.x + spot.area.width - spot.p.x;
+    cat.area = spot.area;
+    cat.x = fromLeft ? spot.area.x - cat.w + SX : spot.area.x + spot.area.width - SX;
+    cat.y = floorY();
+    cat.vy = 0;
+    desk.move(cat.x, cat.y);
+    desk.setVisible(true);
+  } else if (cat.state === 'sleep') {
+    say('alert', 0.6);
+  }
+  cat.runTo = spot.x;
+  setState('run');
+}
+
+function arrived() {
+  // Came back out because hiding was switched off, not for a note.
+  if (!cat.notes.length) { setState('sit', secs(2, 4)); return; }
+  cat.nags = 0;
+  setState('notify', 25 * FPS);
+  if (cat.notes.some((n) => n.kind === 'needs')) { A.mrrp(); setTimeout(A.meow, 250); }
+  else { A.meow(); setTimeout(A.meow, 700); }
+}
+
+// You clicked the cat while it was holding a note.
+function acknowledge() {
+  cat.notes = [];
+  desk.focusClaude();
+  say('heart', 1);
+  if (prefs.hideIdle) setTimeout(goHide, 600);
+  else setState('sit', secs(2, 4));
 }
 
 // ---------- hearing ----------
@@ -171,7 +269,8 @@ function hearing() {
   if (cat.twitch > 0) cat.twitch--;
   const rel = A.mic.read();
   if (DEBUG && cat.tick % 15 === 0) console.log(`mic ${A.mic.db.toFixed(1)} dB, room ${(A.mic.ambient ?? 0).toFixed(1)}, +${rel.toFixed(1)}, ${cat.state}${cat.listen ? ' listening' : ''} x=${Math.round(cat.x)} y=${Math.round(cat.y)} dir=${cat.dir}`);
-  if (cat.state === 'held' || cat.state === 'fall') return;
+  // Only react while it's idling. Running to you or holding a note comes first.
+  if (cat.state !== 'sit' && cat.state !== 'walk' && cat.state !== 'sleep') return;
 
   if (rel > LOUD_DB && A.mic.db > LOUD_ABS && cat.startleCool === 0) {
     startle();
@@ -218,6 +317,7 @@ async function faceCursor() {
 }
 
 function pet() {
+  if (cat.state === 'notify' || cat.state === 'run') { acknowledge(); return; }
   if (cat.state === 'sleep') { wake(); return; }
   if (Math.random() < 0.5) { say('heart', 1.6); A.purr(1.6); }
   else { say('meow'); A.meow(); }
@@ -252,6 +352,11 @@ function currentFrame() {
       return frame({ legs: 'loaf', tail: 'up', eyes: 'shut', ears: cat.twitch > 0 && t % 4 < 2 ? 'twitch' : 'up' });
     case 'held':
       return frame({ legs: 'stepA', tail: 'swish', eyes: 'open' });
+    case 'run':
+    case 'leave':
+      return frame({ legs: Math.floor(t / 3) % 2 ? 'stepA' : 'stepB', tail: 'swish', eyes: 'open' });
+    case 'notify':
+      return frame({ legs: 'loaf', tail: Math.floor(t / 8) % 2 ? 'up' : 'swish', eyes: t % 90 < 4 ? 'shut' : 'wide' });
     default:
       return frame({ legs: 'stepB', tail: 'up', eyes: 'open' });
   }
@@ -276,7 +381,33 @@ function headX() {
   return cat.dir > 0 ? SX + headCol * PX : SX + (S.WIDTH - 1 - headCol) * PX;
 }
 
+// Two-line bubble: "done!" or "psst!" on top, the project underneath.
+function drawNote() {
+  const done = !cat.notes.some((n) => n.kind === 'needs');
+  const top = done ? 'done!' : 'psst!';
+  let bottom = cat.notes.length ? cat.notes[0].project : '';
+  if (cat.notes.length > 1) bottom = `${cat.notes.length} chats`;
+  if (bottom.length > 16) bottom = bottom.slice(0, 15) + '.';
+  ctx.font = 'bold 11px monospace';
+  const bw = Math.max(ctx.measureText(top).width, ctx.measureText(bottom).width) + 12;
+  const bx = Math.max(2, Math.min(canvas.width - bw - 2, headX() - bw / 2));
+  const bob = Math.floor(cat.tick / 15) % 2;
+  const by = SY - 40 + bob;
+  ctx.fillStyle = done ? '#fffaf0' : '#fff1c9';
+  ctx.strokeStyle = S.COLORS.o;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, 34, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = S.COLORS.o;
+  ctx.fillText(top, bx + 6, by + 14);
+  ctx.font = '10px monospace';
+  ctx.fillText(bottom, bx + 6, by + 27);
+}
+
 function drawBubble() {
+  if (cat.state === 'notify' || (cat.state === 'run' && cat.notes.length)) { drawNote(); return; }
   const hx = headX();
   if (cat.state === 'sleep') {
     ctx.fillStyle = S.COLORS.o;
@@ -390,13 +521,17 @@ canvas.addEventListener('pointerup', async () => {
 
 // ---------- tray menu commands ----------
 
+desk.onClaude(claudeNote);
+
 desk.onCommand(async (cmd) => {
+  if (cat.state === 'hidden' && cmd !== 'come') return;
   if (cmd === 'nap') setState('sleep', secs(60, 120));
   if (cmd === 'wake') wake();
   if (cmd === 'screens-changed') { await loadDisplays(); updateArea(); }
   if (cmd === 'come') {
     // Drop the cat from just above the mouse pointer.
     const p = await desk.cursor();
+    if (cat.state === 'hidden') desk.setVisible(true);
     cat.x = p.x - cat.w / 2;
     cat.y = p.y - cat.h;
     cat.vy = 0;
@@ -409,6 +544,20 @@ desk.onCommand(async (cmd) => {
 });
 
 async function applySettings(s) {
+  const wasHiding = prefs.hideIdle;
+  prefs = s;
+  if (s.hideIdle && !wasHiding && !['hidden', 'leave', 'notify', 'run'].includes(cat.state)) goHide();
+  if (!s.hideIdle && wasHiding && cat.state === 'hidden') {
+    // Come back out and wander in from the edge.
+    const spot = await spotNearYou();
+    cat.area = spot.area;
+    cat.x = spot.area.x - cat.w + SX;
+    cat.y = floorY();
+    desk.move(cat.x, cat.y);
+    desk.setVisible(true);
+    cat.runTo = spot.x;
+    setState('run');
+  }
   A.setMuted(!s.sound);
   if (s.listen) {
     const ok = await A.mic.start();
@@ -426,5 +575,9 @@ desk.onSettings(applySettings);
   updateArea();
   cat.y = floorY();
   await applySettings(await desk.getSettings());
-  setInterval(() => { update(); draw(); }, 1000 / FPS);
+  if (prefs.hideIdle) hide();
+  setInterval(() => {
+    update();
+    if (cat.state !== 'hidden') draw();
+  }, 1000 / FPS);
 })();

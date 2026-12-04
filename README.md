@@ -21,6 +21,30 @@ The cat walks across all your screens. At the edge of one it carries straight on
 
 `DESKCAT_FAKE_SCREENS=1 npm start` splits a single screen into two with different floors, so you can test this without a second monitor.
 
+## Tells you when Claude Code is done
+
+When a Claude Code session finishes, or stops to ask for permission, the cat comes and tells you. If it's hidden it pops in from the edge of the screen your mouse is on, and if it's asleep it wakes up. Then it runs over to your pointer and sits there with a bubble that says "done!" (or "psst!" when Claude needs you) and the project name. It meows a few times if you ignore it. Click it and the Claude app comes forward, and the cat goes back to what it was doing.
+
+Turn on **Hide until Claude needs me** in the tray menu and the cat stays out of sight the rest of the time.
+
+It works through Claude Code hooks. The app listens on `127.0.0.1:47321` (this computer only), and two hooks in `~/.claude/settings.json` send it each event:
+
+```json
+"hooks": {
+  "Stop": [
+    { "hooks": [{ "type": "command", "async": true, "timeout": 5,
+      "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:47321/claude >/dev/null 2>&1 || true" }] }
+  ],
+  "Notification": [
+    { "matcher": "permission_prompt|elicitation_dialog",
+      "hooks": [{ "type": "command", "async": true, "timeout": 5,
+      "command": "curl -s -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:47321/claude >/dev/null 2>&1 || true" }] }
+  ]
+}
+```
+
+On Windows without Git Bash, hooks run in PowerShell, so use `curl.exe -s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:47321/claude` instead. The `|| true` keeps the hook quiet when the cat isn't running.
+
 ## Sound and hearing
 
 The cat meows, purrs when you pet it and gives a little "mrrp" when it wakes up. There are no sound files. Every noise is built live with Web Audio in `src/audio.js`, so a meow is a buzzy tone that rises and falls, pushed through filters that sweep like a mouth opening.
