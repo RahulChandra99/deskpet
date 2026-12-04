@@ -23,7 +23,9 @@ Look for the cat's face in the menu bar (Mac) or system tray (Windows).
 npm run pack:mac
 ```
 
-That makes `dist/mac-arm64/DeskPet.app`, signed ad hoc so macOS will run it on this Mac. Drag it into Applications. `npm run dist:mac` makes a .dmg instead.
+That makes `dist/mac-arm64/DeskPet.app`. Drag it into Applications. `npm run dist:mac` makes a .dmg instead.
+
+macOS remembers permissions (mic, Accessibility, controlling your browser) against the app's signature. An ad hoc signature changes with every build, so every rebuild used to mean granting all three again. `scripts/sign-mac.sh` signs with a self-signed certificate called "DeskPet Local" if your keychain has one, so the identity stays the same between builds. To make one, create a self-signed certificate with code signing as its extended key usage (Keychain Access > Certificate Assistant > Create a Certificate, type Code Signing) and name it DeskPet Local. The first build asks for your login password; pick Always Allow. Without the certificate it falls back to ad hoc.
 
 For Windows, run `npm run dist:win` on a Windows machine to get an installer. I haven't tested the Windows build yet.
 

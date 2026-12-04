@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "electron scripts/make-icon.js",
-    "pack:mac": "electron-builder --mac --dir && codesign --force --deep --sign - dist/mac-arm64/DeskPet.app",
+    "pack:mac": "electron-builder --mac --dir && sh scripts/sign-mac.sh",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win"
   },
